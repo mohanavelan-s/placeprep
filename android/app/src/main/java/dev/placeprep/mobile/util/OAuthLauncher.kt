@@ -7,7 +7,7 @@ import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
 
 object OAuthLauncher {
-    private const val OAUTH_BASE_URL = "https://placeprep-api-production-2481.up.railway.app/oauth/authorize"
+    private const val OAUTH_BASE_URL = "https://placeprep-production-cc7278c1.up.railway.app/oauth/authorize"
     private const val CLIENT_ID = "placeprep-mobile-app"
     private const val REDIRECT_URI = "placeprep://oauth/callback"
     private const val CODE_CHALLENGE = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"

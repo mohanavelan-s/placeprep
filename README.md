@@ -4,7 +4,7 @@ Live deployment:
 
 - Primary web app: [https://mvdev.in/](https://mvdev.in/)
 - Alternate web app: [https://placeprep-nine.vercel.app/](https://placeprep-nine.vercel.app/)
-- Backend health: [https://placeprep-api-production-2481.up.railway.app/api/health](https://placeprep-api-production-2481.up.railway.app/api/health)
+- Backend health: [https://placeprep-production-cc7278c1.up.railway.app/api/health](https://placeprep-production-cc7278c1.up.railway.app/api/health)
 
 Access:
 

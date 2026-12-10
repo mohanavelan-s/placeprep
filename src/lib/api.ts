@@ -1006,7 +1006,7 @@ interface RegisterPayload {
 
 const DEFAULT_API_BASE_URL = "/api";
 const PRODUCTION_API_FALLBACK_URLS = [
-  "https://placeprep-api-production-2481.up.railway.app/api",
+  "https://placeprep-production-cc7278c1.up.railway.app/api",
 ] as const;
 const KNOWN_ENDPOINT_SUFFIXES = [
   "/api/health",
@@ -1173,7 +1173,7 @@ export function getBackendBaseUrl(): string {
   if (explicitApi) {
     return explicitApi.replace(/\/api\/?$/, "").replace(/\/+$/, "");
   }
-  return "https://placeprep-api-production-2481.up.railway.app";
+  return "https://placeprep-production-cc7278c1.up.railway.app";
 }
 
 const TOKEN_STORAGE_KEY = "placeprep.token";
