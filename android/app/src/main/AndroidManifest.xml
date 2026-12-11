@@ -23,7 +23,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Custom Scheme Deep Links (e.g. placeprep://oauth/callback, placeprep://tasks) -->
+            <!-- Push notification click action (FCM OPEN_ROUTE) -->
+            <intent-filter>
+                <action android:name="OPEN_ROUTE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
+            <!-- Custom Scheme Deep Links (e.g. placeprep://tasks, placeprep://oauth/callback) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -31,19 +37,30 @@
                 <data android:scheme="placeprep" />
             </intent-filter>
 
-            <!-- HTTPS OAuth App Links -->
+            <!-- HTTPS App Links for Email CTA and Web Links -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="https"
-                    android:host="mvdev.in"
-                    android:pathPrefix="/oauth/callback" />
-                <data
-                    android:scheme="https"
-                    android:host="placeprep-nine.vercel.app"
-                    android:pathPrefix="/oauth/callback" />
+                <data android:scheme="https" android:host="mvdev.in" />
+                <data android:scheme="https" android:host="www.mvdev.in" />
+                <data android:scheme="https" android:host="placeprep.dev" />
+                <data android:scheme="https" android:host="placeprep-nine.vercel.app" />
+                <data android:scheme="https" android:host="placeprep.vercel.app" />
+                <data android:pathPrefix="/tasks" />
+                <data android:pathPrefix="/dashboard" />
+                <data android:pathPrefix="/prep-architect" />
+                <data android:pathPrefix="/architect" />
+                <data android:pathPrefix="/assessments" />
+                <data android:pathPrefix="/coding-lab" />
+                <data android:pathPrefix="/coding" />
+                <data android:pathPrefix="/progress" />
+                <data android:pathPrefix="/mentor" />
+                <data android:pathPrefix="/coach" />
+                <data android:pathPrefix="/settings" />
+                <data android:pathPrefix="/open" />
+                <data android:pathPrefix="/app" />
+                <data android:pathPrefix="/oauth/callback" />
             </intent-filter>
         </activity>
 

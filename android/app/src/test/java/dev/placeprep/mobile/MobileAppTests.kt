@@ -246,4 +246,213 @@ class MobileAppTests {
         val sentCount = (deliveredMap["fcmSentCount"] as? Number)?.toInt() ?: 0
         assertEquals(1, sentCount)
     }
+
+    @Test
+    fun testNewAccessibilityAndUXLocalizationKeysAcrossLanguages() {
+        val keys = listOf(
+            "delete_task",
+            "delete",
+            "all_tasks_complete",
+            "all_tasks_complete_desc",
+            "open_coding_lab",
+            "back_to_chamber",
+            "menu",
+        )
+
+        for (lang in listOf("en", "ta", "hi")) {
+            for (key in keys) {
+                val value = MobileStrings.get(key, lang)
+                assertNotNull("Key '$key' should exist for lang '$lang'", value)
+                assertTrue("Key '$key' for lang '$lang' should not be blank", value.isNotBlank())
+            }
+        }
+    }
+
+    @Test
+    fun testNextBestActionPriorityFiltering() {
+        val tasks = listOf(
+            TaskItem(id = "1", title = "Task 1", category = "dsa", priority = "high", status = "completed", estimatedMinutes = 30),
+            TaskItem(id = "2", title = "Task 2", category = "core", priority = "medium", status = "pending", estimatedMinutes = 45),
+            TaskItem(id = "3", title = "Task 3", category = "aptitude", priority = "low", status = "pending", estimatedMinutes = 20),
+        )
+
+        val pendingTask = tasks.firstOrNull { !it.status.equals("completed", true) }
+        assertNotNull(pendingTask)
+        assertEquals("Task 2", pendingTask?.title)
+
+        val allCompletedTasks = tasks.map { it.copy(status = "completed") }
+        val remainingPending = allCompletedTasks.firstOrNull { !it.status.equals("completed", true) }
+        assertNull(remainingPending)
+        assertTrue(allCompletedTasks.isNotEmpty())
+    }
+
+    @Test
+    fun testCopilotActionProposalAndNavigationKeys() {
+        val keys = listOf(
+            "plan",
+            "prepare",
+            "coach",
+            "approve_execute",
+            "dismiss",
+            "proposed_action",
+            "confirm_submit",
+            "confirm_submit_desc",
+            "review_answers",
+            "diagnose_weak_spots",
+            "plan_prep_session",
+            "recover_overdue",
+            "practice_recommended",
+        )
+
+        for (lang in listOf("en", "ta", "hi")) {
+            for (key in keys) {
+                val value = MobileStrings.get(key, lang)
+                assertNotNull("Key '$key' should exist for lang '$lang'", value)
+                assertTrue("Key '$key' for lang '$lang' should not be blank", value.isNotBlank())
+            }
+        }
+    }
+
+    @Test
+    fun testActionProposalSerialization() {
+        val proposal = dev.placeprep.mobile.data.ActionProposal(
+            title = "Solve Two Sum",
+            description = "Practice 2-pointer hash map pattern",
+            category = "dsa",
+            priority = "high",
+            estimatedMinutes = 45,
+            scheduledFor = "2026-10-14",
+        )
+        val json = gson.toJson(proposal)
+        val parsed = gson.fromJson(json, dev.placeprep.mobile.data.ActionProposal::class.java)
+        assertEquals("Solve Two Sum", parsed.title)
+        assertEquals(45, parsed.estimatedMinutes)
+        assertEquals("high", parsed.priority)
+    }
+
+    @Test
+    fun testMentorMessageWithActionProposal() {
+        val proposal = dev.placeprep.mobile.data.ActionProposal(
+            title = "Review Graph BFS",
+            description = "Target weak spots from baseline assessment",
+            category = "dsa",
+            priority = "high",
+            estimatedMinutes = 30,
+        )
+        val message = dev.placeprep.mobile.data.MentorMessage(
+            id = "msg-001",
+            role = "assistant",
+            content = "I suggest adding a Graph BFS practice session.",
+            createdAt = "2026-10-13T12:00:00Z",
+            actionProposal = proposal,
+            actionExecuted = false,
+        )
+        assertFalse(message.actionExecuted)
+        assertEquals("Review Graph BFS", message.actionProposal?.title)
+        val executed = message.copy(actionExecuted = true)
+        assertTrue(executed.actionExecuted)
+    }
+
+    @Test
+    fun testOAuthLauncherBuildsCompliantAuthUrl() {
+        val url = dev.placeprep.mobile.util.OAuthLauncher.buildAuthUrl("test_state_123")
+        assertTrue("URL must point to authorize endpoint", url.contains("/oauth/authorize"))
+        assertTrue("URL must specify response_type=code", url.contains("response_type=code"))
+        assertTrue("URL must specify client_id", url.contains("client_id=placeprep-mobile-app"))
+        assertTrue("URL must contain redirect_uri", url.contains("placeprep%3A%2F%2Foauth%2Fcallback") || url.contains("placeprep://oauth/callback"))
+        assertTrue("URL must contain PKCE code_challenge", url.contains("code_challenge="))
+        assertTrue("URL must specify S256 challenge method", url.contains("code_challenge_method=S256"))
+        assertTrue("URL must include openid and placeprep scopes", url.contains("openid") && url.contains("placeprep%3Aall"))
+        assertTrue("URL must preserve state parameter", url.contains("state=test_state_123"))
+    }
+
+    @Test
+    fun testAllMobileTabsAreRepresentedAndDistinct() {
+        val tabs = dev.placeprep.mobile.ui.MobileTab.values()
+        assertEquals(8, tabs.size)
+        assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Dashboard))
+        assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Tasks))
+        assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Architect))
+        assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Assessments))
+        assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.CodingLab))
+        assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Progress))
+        assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Mentor))
+        assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Settings))
+    }
+
+    @Test
+    fun testTokenMaskingProtectsSecrets() {
+        val rawToken = "f7c9e12089472389472389472938472938472938"
+        val masked = PlacePrepNotificationManager.maskToken(rawToken)
+        assertTrue("Masked token must start with prefix", masked.startsWith("f7c9e1"))
+        assertTrue("Masked token must end with suffix", masked.endsWith("2938"))
+        assertTrue("Masked token must conceal body", masked.contains("..."))
+        assertNotEquals(rawToken, masked)
+    }
+
+    @Test
+    fun testInitialUnauthenticatedStageDefaultsToLanding() {
+        val initialState = dev.placeprep.mobile.ui.PlacePrepUiState()
+        assertEquals(dev.placeprep.mobile.ui.AuthStage.Landing, initialState.authStage)
+        assertNull(initialState.user)
+    }
+
+    @Test
+    fun testPkceSessionGeneratesUniqueVerifiersAndRfc7636Challenge() {
+        val s1 = dev.placeprep.mobile.util.OAuthLauncher.createPkceSession()
+        val s2 = dev.placeprep.mobile.util.OAuthLauncher.createPkceSession()
+
+        assertTrue(s1.codeVerifier.length >= 43)
+        assertTrue(s1.state.length >= 32)
+        assertNotEquals(s1.codeVerifier, s2.codeVerifier)
+        assertNotEquals(s1.state, s2.state)
+
+        // Known RFC 7636 Appendix B test vector:
+        val rfcVerifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+        val expectedChallenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        assertEquals(
+            expectedChallenge,
+            dev.placeprep.mobile.util.OAuthLauncher.computeS256Challenge(rfcVerifier),
+        )
+    }
+
+    @Test
+    fun testInvitePreviewApiAndRegisterPayloadContracts() {
+        val previewMethod = PlacePrepApi::class.java.methods.first { it.name.startsWith("previewInvite") }
+        val getAnnotation = previewMethod.getAnnotation(GET::class.java)
+        assertNotNull(getAnnotation)
+        assertEquals("invites/preview", getAnnotation?.value)
+
+        val req = dev.placeprep.mobile.data.RegisterRequest(
+            name = "Alex Mercer",
+            username = "alexmercer",
+            email = "alex@example.com",
+            password = "password123",
+            inviteCode = "CAMPUS-26",
+            targetRole = "Backend Engineer",
+            placementDate = "2026-10-15",
+        )
+        val json = gson.toJson(req)
+        assertTrue(json.contains("\"name\":\"Alex Mercer\""))
+        assertTrue(json.contains("\"targetRole\":\"Backend Engineer\""))
+        assertTrue(json.contains("\"placementDate\":\"2026-10-15\""))
+    }
+
+    @Test
+    fun testUpdatedRailwayBackendOriginInOAuthUrl() {
+        val url = dev.placeprep.mobile.util.OAuthLauncher.buildAuthUrl("state_check")
+        assertTrue(
+            "OAuth authorize URL must target updated Railway backend",
+            url.startsWith("https://placeprep-production-cc7278c1.up.railway.app/oauth/authorize"),
+        )
+    }
+
+    @Test
+    fun testDirectGoogleSignInUrlBypassesMcpConsent() {
+        val url = dev.placeprep.mobile.util.OAuthLauncher.buildGoogleSignInUrl("state_xyz")
+        assertTrue(url.startsWith("https://placeprep-nine.vercel.app/mobile-google"))
+        assertTrue(url.contains("state=state_xyz"))
+        assertFalse(url.contains("/oauth/authorize"))
+    }
 }
+

@@ -19,9 +19,9 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.view.RedirectView;
 
 import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
-import java.net.URLConnection;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -110,30 +110,55 @@ public class ApkController {
 
         // Remote URL (Cloudinary or other HTTP/HTTPS)
         if (fileUrl.startsWith("http://") || fileUrl.startsWith("https://")) {
-            try {
-                URL url = new URI(fileUrl).toURL();
-                URLConnection conn = url.openConnection();
-                conn.setConnectTimeout(10000);
-                conn.setReadTimeout(30000);
-                long contentLength = conn.getContentLengthLong();
-                InputStream is = conn.getInputStream();
-                InputStreamResource isr = new InputStreamResource(is);
-
-                var builder = ResponseEntity.ok()
-                        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
-                        .contentType(MediaType.parseMediaType("application/vnd.android.package-archive"));
-                if (contentLength > 0) {
-                    builder.contentLength(contentLength);
-                }
-                return builder.body(isr);
-            } catch (Exception e) {
-                logger.warn("[ApkController] Remote stream fallback to redirect: {}", e.getMessage());
-                return new RedirectView(fileUrl);
+            ResponseEntity<Resource> streamed = tryStreamRemoteApk(fileUrl, filename);
+            if (streamed != null) {
+                return streamed;
             }
+            if ("cloudinary".equalsIgnoreCase(apk.getStorageProvider()) && apk.getPublicId() != null) {
+                String signedDownloadUrl = storageService.buildSignedRawDownloadUrl(apk.getPublicId());
+                if (signedDownloadUrl != null) {
+                    ResponseEntity<Resource> signedStreamed = tryStreamRemoteApk(signedDownloadUrl, filename);
+                    if (signedStreamed != null) {
+                        return signedStreamed;
+                    }
+                }
+            }
+            logger.warn("[ApkController] Remote stream fallback to redirect for apkId={}", apk.getId());
+            return new RedirectView(fileUrl);
         }
 
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(Map.of("success", false, "message", "Unsupported APK storage location."));
+    }
+
+    private ResponseEntity<Resource> tryStreamRemoteApk(String targetUrl, String filename) {
+        try {
+            URL url = new URI(targetUrl).toURL();
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(30000);
+            int status = conn.getResponseCode();
+            if (status < 200 || status >= 300) {
+                logger.warn("[ApkController] Remote APK fetch returned HTTP {}", status);
+                conn.disconnect();
+                return null;
+            }
+            long contentLength = conn.getContentLengthLong();
+            InputStream is = conn.getInputStream();
+            InputStreamResource isr = new InputStreamResource(is);
+
+            var builder = ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                    .contentType(MediaType.parseMediaType("application/vnd.android.package-archive"));
+            if (contentLength > 0) {
+                builder.contentLength(contentLength);
+            }
+            return builder.body(isr);
+        } catch (Exception e) {
+            logger.warn("[ApkController] Remote APK stream failed: {}", e.getMessage());
+            return null;
+        }
     }
 
     private Path resolveExistingApkPath(ApkVersion apk, String fileUrl) {

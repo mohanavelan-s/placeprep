@@ -13,10 +13,20 @@ data class LoginRequest(
 
 data class RegisterRequest(
     val name: String,
-    val username: String,
+    val username: String? = null,
     val email: String,
     val password: String,
-    val inviteCode: String,
+    val inviteCode: String? = null,
+    val targetRole: String? = null,
+    val placementDate: String? = null,
+)
+
+data class InvitePreviewResponse(
+    val valid: Boolean = false,
+    val message: String = "",
+    val role: String? = null,
+    val code: String? = null,
+    val label: String? = null,
 )
 
 data class GoogleAuthRequest(
@@ -108,6 +118,8 @@ data class ResearchReport(
     val verifiedSources: List<ResearchSourceRecord> = emptyList(),
     val confidenceScore: Double = 0.0,
     val summary: String = "",
+    val isGeneralGuidance: Boolean? = false,
+    val guidanceClassification: String? = null,
 )
 
 data class PrepPlan(
@@ -131,6 +143,8 @@ data class PrepPlan(
     val researchReport: ResearchReport? = null,
     val diagnosticTopics: List<String> = emptyList(),
     val topicScores: Map<String, Any?>? = null,
+    val isGeneralGuidance: Boolean? = false,
+    val guidanceClassification: String? = null,
 )
 
 data class TaskItem(
@@ -180,17 +194,29 @@ data class PowerPocketSession(
     val durationMinutes: Int,
 )
 
+data class ActionProposal(
+    val title: String,
+    val category: String = "DSA",
+    val priority: String = "high",
+    val estimatedMinutes: Int = 45,
+    val scheduledFor: String = "today",
+    val description: String = "",
+)
+
 data class MentorMessage(
     val id: String,
     val role: String,
     val content: String,
     val createdAt: String,
+    val actionProposal: ActionProposal? = null,
+    val actionExecuted: Boolean = false,
 )
 
 data class MentorReply(
     val reply: String,
     val usedFallback: Boolean,
     val history: List<MentorMessage>,
+    val actionProposal: ActionProposal? = null,
 )
 
 data class AiStuckHelpRequest(
@@ -353,6 +379,8 @@ data class CodingRunResult(
     val rubric: Map<String, Any?>? = null,
     val analysis: Map<String, Any?>? = null,
     val testResults: List<Map<String, Any?>> = emptyList(),
+    val executionMode: String? = null,
+    val isSandboxExecuted: Boolean? = false,
 )
 
 data class OAuthTokenResponse(

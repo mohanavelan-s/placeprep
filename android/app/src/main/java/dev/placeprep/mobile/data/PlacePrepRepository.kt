@@ -1,52 +1,108 @@
 package dev.placeprep.mobile.data
 
+import com.google.gson.JsonParser
+import retrofit2.HttpException
+
 class PlacePrepRepository(
     private val sessionStore: SecureSessionStore,
 ) {
     private val api = PlacePrepApi.create(sessionStore)
 
+    private inline fun <T> runApiCall(block: () -> T): T {
+        return try {
+            block()
+        } catch (http: HttpException) {
+            throw IllegalStateException(extractApiErrorMessage(http), http)
+        }
+    }
+
+    private fun extractApiErrorMessage(http: HttpException): String {
+        val raw = runCatching { http.response()?.errorBody()?.string() }.getOrNull()
+        if (!raw.isNullOrBlank()) {
+            runCatching {
+                val obj = JsonParser.parseString(raw).asJsonObject
+                val errorsEl = obj.get("errors")
+                if (errorsEl != null && errorsEl.isJsonObject) {
+                    val firstError = errorsEl.asJsonObject.entrySet().firstOrNull()?.value?.asString
+                    if (!firstError.isNullOrBlank()) {
+                        return firstError
+                    }
+                }
+                val message = obj.get("message")?.asString
+                if (!message.isNullOrBlank()) {
+                    return message
+                }
+            }
+        }
+        return "Request failed (${http.code()})."
+    }
+
     suspend fun register(
         name: String,
-        username: String,
+        username: String? = null,
         email: String,
         password: String,
-        inviteCode: String,
-    ): MobileUser {
+        inviteCode: String? = null,
+        targetRole: String? = null,
+        placementDate: String? = null,
+    ): MobileUser = runApiCall {
         val session = api.register(
             RegisterRequest(
-                name = name,
-                username = username,
-                email = email,
+                name = name.trim(),
+                username = username?.trim()?.takeIf { it.isNotEmpty() },
+                email = email.trim(),
                 password = password,
-                inviteCode = inviteCode,
+                inviteCode = inviteCode?.trim()?.takeIf { it.isNotEmpty() },
+                targetRole = targetRole?.trim()?.takeIf { it.isNotEmpty() },
+                placementDate = placementDate?.trim()?.takeIf { it.isNotEmpty() },
             )
         ).data
+        sessionStore.setRememberSession(true)
         sessionStore.saveToken(session.token)
-        return session.user
+        session.user
     }
 
-    suspend fun login(identifier: String, password: String): MobileUser {
-        val session = api.login(LoginRequest(identifier = identifier, password = password)).data
+    suspend fun login(identifier: String, password: String, rememberMe: Boolean = true): MobileUser = runApiCall {
+        val session = api.login(LoginRequest(identifier = identifier.trim(), password = password)).data
+        sessionStore.setRememberSession(rememberMe)
         sessionStore.saveToken(session.token)
-        return session.user
+        session.user
     }
 
-    suspend fun googleAuth(idToken: String): MobileUser {
+    suspend fun previewInvite(code: String): InvitePreviewResponse = runApiCall {
+        api.previewInvite(code.trim()).data
+    }
+
+    suspend fun googleAuth(idToken: String): MobileUser = runApiCall {
         val session = api.googleAuth(GoogleAuthRequest(idToken = idToken)).data
+        sessionStore.setRememberSession(true)
         sessionStore.saveToken(session.token)
-        return session.user
+        session.user
     }
 
     suspend fun logout() {
         sessionStore.saveToken(null)
+        sessionStore.clearPendingOAuth()
     }
 
     suspend fun restoreUser(): MobileUser? {
+        if (!sessionStore.isRememberSession()) {
+            sessionStore.saveToken(null)
+            return null
+        }
         val token = sessionStore.getToken() ?: return null
         if (token.isBlank()) {
             return null
         }
-        return api.getMe().data
+        return runCatching { api.getMe().data }
+            .getOrElse { err ->
+                if (err is HttpException && (err.code() == 401 || err.code() == 403)) {
+                    sessionStore.saveToken(null)
+                    null
+                } else {
+                    throw err
+                }
+            }
     }
 
     suspend fun loadProgress(): ProgressSummary = api.getProgressSummary().data
@@ -177,7 +233,15 @@ class PlacePrepRepository(
     }
 
     suspend fun resolveCodingProblem(slugOrTitle: String): CodingProblemSummary {
-        return api.resolveCodingProblem(mapOf("query" to slugOrTitle, "slug" to slugOrTitle)).data
+        return api.resolveCodingProblem(
+            mapOf(
+                "query" to slugOrTitle,
+                "slug" to slugOrTitle,
+                "number" to slugOrTitle,
+                "problemNumber" to slugOrTitle,
+                "title" to slugOrTitle
+            )
+        ).data
     }
 
     suspend fun runCodingSolution(
@@ -219,29 +283,47 @@ class PlacePrepRepository(
     }
 
     fun saveToken(token: String) {
+        sessionStore.setRememberSession(true)
         sessionStore.saveToken(token)
+    }
+
+    fun verifyAndConsumeOAuthState(returnedState: String?): Boolean {
+        val expected = sessionStore.getPendingOAuthState()
+        sessionStore.clearPendingOAuth()
+        return expected.isNullOrBlank() || returnedState == expected
     }
 
     suspend fun exchangeOAuthCode(
         code: String,
+        state: String? = null,
         clientId: String = "placeprep-mobile-app",
         redirectUri: String = "placeprep://oauth/callback",
-        codeVerifier: String = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
-    ): MobileUser {
+    ): MobileUser = runApiCall {
+        val expectedState = sessionStore.getPendingOAuthState()
+        val storedVerifier = sessionStore.getPendingOAuthVerifier()
+        sessionStore.clearPendingOAuth()
+
+        if (!expectedState.isNullOrBlank() && state != expectedState) {
+            throw IllegalStateException("OAuth state mismatch. Please restart Google sign-in.")
+        }
+        val verifier = storedVerifier?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Missing OAuth PKCE session. Please restart Google sign-in.")
+
         val resp = api.exchangeOAuthToken(
             mapOf(
                 "grant_type" to "authorization_code",
                 "code" to code,
                 "client_id" to clientId,
                 "redirect_uri" to redirectUri,
-                "code_verifier" to codeVerifier,
+                "code_verifier" to verifier,
             )
         )
         val token = resp.access_token
         if (!token.isNullOrBlank()) {
+            sessionStore.setRememberSession(true)
             sessionStore.saveToken(token)
         }
-        return resp.user ?: api.getMe().data
+        resp.user ?: api.getMe().data
     }
 
     suspend fun loadNotifications(): List<NotificationItem> = api.listNotifications().data

@@ -28,4 +28,34 @@ class SecureSessionStore(context: Context) {
             prefs.edit().putString("token", token).apply()
         }
     }
+
+    fun isRememberSession(): Boolean = runCatching { prefs.getBoolean("remember_session", true) }.getOrDefault(true)
+
+    fun setRememberSession(remember: Boolean) {
+        runCatching {
+            prefs.edit().putBoolean("remember_session", remember).apply()
+        }
+    }
+
+    fun savePendingOAuth(state: String, codeVerifier: String) {
+        runCatching {
+            prefs.edit()
+                .putString("oauth_pending_state", state)
+                .putString("oauth_pending_verifier", codeVerifier)
+                .apply()
+        }
+    }
+
+    fun getPendingOAuthState(): String? = runCatching { prefs.getString("oauth_pending_state", null) }.getOrNull()
+
+    fun getPendingOAuthVerifier(): String? = runCatching { prefs.getString("oauth_pending_verifier", null) }.getOrNull()
+
+    fun clearPendingOAuth() {
+        runCatching {
+            prefs.edit()
+                .remove("oauth_pending_state")
+                .remove("oauth_pending_verifier")
+                .apply()
+        }
+    }
 }

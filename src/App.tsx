@@ -20,6 +20,7 @@ const BillingConfirmPage = lazy(() => import("./pages/BillingConfirmPage.tsx"));
 const CodingLabPage = lazy(() => import("./pages/CodingLabPage.tsx"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage.tsx"));
 const LandingPage = lazy(() => import("./pages/LandingPage.tsx"));
+const MobileGoogleAuthPage = lazy(() => import("./pages/MobileGoogleAuthPage.tsx"));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
 const PrepArchitectPage = lazy(() => import("./pages/PrepArchitectPage.tsx"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage.tsx"));
@@ -62,6 +63,7 @@ function TitleUpdater() {
     const pageNameMap: Record<string, string> = {
       "/": "PlacePrep",
       "/welcome": "PlacePrep",
+      "/mobile-google": "Google Sign-In",
       "/auth": "Enter PlacePrep",
       "/invite": "Invite Access",
       "/dashboard": "Command Chamber",
@@ -116,6 +118,7 @@ function AppRoutes() {
           <Routes>
             <Route path="/" element={<LandingPage />} />
             <Route path="/welcome" element={<LandingPage />} />
+            <Route path="/mobile-google" element={<MobileGoogleAuthPage />} />
             <Route path="/auth" element={<AuthPage onLogin={login} onLoginWithGoogle={loginWithGoogle} onRegister={register} onEnterDemo={enterDemoMode} />} />
             <Route path="/invite" element={<AuthPage onLogin={login} onLoginWithGoogle={loginWithGoogle} onRegister={register} onEnterDemo={enterDemoMode} />} />
             <Route path="/dashboard" element={<Navigate to="/auth?mode=login" replace />} />
@@ -145,6 +148,7 @@ function AppRoutes() {
         <Routes>
           <Route path="/" element={isDemoMode ? <LandingPage /> : <Navigate to="/dashboard" replace />} />
           <Route path="/welcome" element={<LandingPage />} />
+          <Route path="/mobile-google" element={<MobileGoogleAuthPage />} />
           <Route
             path="/auth"
             element={

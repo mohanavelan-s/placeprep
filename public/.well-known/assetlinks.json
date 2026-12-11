@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dev.placeprep.mobile",
+      "sha256_cert_fingerprints": [
+        "DB:47:1C:D3:3C:E1:E9:F9:0E:ED:6B:5E:DA:E9:0F:00:39:8A:62:B3:80:81:EA:7F:44:B7:53:17:4A:FD:BD:AC"
+      ]
+    }
+  }
+]

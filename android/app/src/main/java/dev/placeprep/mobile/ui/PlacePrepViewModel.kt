@@ -45,6 +45,8 @@ data class PlacePrepUiState(
     val isOffline: Boolean = false,
     val errorMessage: String? = null,
     val infoMessage: String? = null,
+    val invitePreview: InvitePreviewResponse? = null,
+    val isCheckingInvite: Boolean = false,
     val uiLanguage: String = "en",
 )
 
@@ -74,6 +76,22 @@ class PlacePrepViewModel(
     val uiState: StateFlow<PlacePrepUiState> = _uiState.asStateFlow()
 
     private var hasWelcomedInSession = false
+    private var pendingTab: MobileTab? = null
+    private var invitePreviewJob: kotlinx.coroutines.Job? = null
+
+    fun navigateToRoute(tab: MobileTab) {
+        if (_uiState.value.user != null) {
+            switchTab(tab)
+        } else {
+            pendingTab = tab
+        }
+    }
+
+    private fun consumePendingTabOrDefault(defaultTab: MobileTab = MobileTab.Dashboard): MobileTab {
+        val target = pendingTab ?: defaultTab
+        pendingTab = null
+        return target
+    }
 
     init {
         restoreSession()
@@ -134,7 +152,8 @@ class PlacePrepViewModel(
                             )
                         }
                     } else {
-                        _uiState.update { it.copy(user = user, isBootstrapping = false) }
+                        val targetTab = consumePendingTabOrDefault(MobileTab.Dashboard)
+                        _uiState.update { it.copy(user = user, isBootstrapping = false, currentTab = targetTab) }
                         triggerWelcomeNotification(user)
                         refreshWorkspace()
                     }
@@ -162,20 +181,49 @@ class PlacePrepViewModel(
         }
     }
 
-    fun login(identifier: String, password: String) {
+    fun previewInviteCode(code: String) {
+        invitePreviewJob?.cancel()
+        val trimmed = code.trim()
+        if (trimmed.isEmpty()) {
+            _uiState.update { it.copy(invitePreview = null, isCheckingInvite = false) }
+            return
+        }
+        invitePreviewJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(320)
+            _uiState.update { it.copy(isCheckingInvite = true) }
+            runCatching { repository.previewInvite(trimmed) }
+                .onSuccess { preview ->
+                    _uiState.update { it.copy(invitePreview = preview, isCheckingInvite = false) }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            invitePreview = InvitePreviewResponse(
+                                valid = false,
+                                message = err.message ?: "Unable to verify invite code."
+                            ),
+                            isCheckingInvite = false,
+                        )
+                    }
+                }
+        }
+    }
+
+    fun login(identifier: String, password: String, rememberMe: Boolean = true) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            runCatching { repository.login(identifier, password) }
+            runCatching { repository.login(identifier, password, rememberMe) }
                 .onSuccess { user ->
+                    val targetTab = consumePendingTabOrDefault(MobileTab.Dashboard)
                     _uiState.update {
                         it.copy(
                             user = user,
                             isLoading = false,
                             authStage = AuthStage.Login,
+                            currentTab = targetTab,
                         )
                     }
                     triggerWelcomeNotification(user)
-                    switchTab(MobileTab.Dashboard)
                     refreshWorkspace()
                 }
                 .onFailure { error ->
@@ -195,27 +243,41 @@ class PlacePrepViewModel(
         email: String,
         password: String,
         inviteCode: String,
+        targetRole: String = "Backend Engineer",
+        placementDate: String = "",
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            runCatching { repository.register(name, username, email, password, inviteCode) }
+            runCatching {
+                repository.register(
+                    name = name,
+                    username = username,
+                    email = email,
+                    password = password,
+                    inviteCode = inviteCode,
+                    targetRole = targetRole,
+                    placementDate = placementDate,
+                )
+            }
                 .onSuccess { user ->
+                    val targetTab = consumePendingTabOrDefault(MobileTab.Dashboard)
                     _uiState.update {
                         it.copy(
                             user = user,
                             isLoading = false,
                             authStage = AuthStage.Signup,
+                            invitePreview = null,
+                            currentTab = targetTab,
                         )
                     }
                     triggerWelcomeNotification(user)
-                    switchTab(MobileTab.Dashboard)
                     refreshWorkspace()
                 }
                 .onFailure { error ->
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = error.message ?: "Unable to create the account.",
+                            errorMessage = error.message ?: "Unable to create account.",
                         )
                     }
                 }
@@ -227,14 +289,15 @@ class PlacePrepViewModel(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             runCatching { repository.googleAuth(idToken) }
                 .onSuccess { user ->
+                    val targetTab = consumePendingTabOrDefault(MobileTab.Dashboard)
                     _uiState.update {
                         it.copy(
                             user = user,
                             isLoading = false,
+                            currentTab = targetTab,
                         )
                     }
                     triggerWelcomeNotification(user)
-                    switchTab(MobileTab.Dashboard)
                     refreshWorkspace()
                 }
                 .onFailure { error ->
@@ -248,25 +311,54 @@ class PlacePrepViewModel(
         }
     }
 
-    fun handleOAuthCallback(code: String?, token: String?) {
+    fun handleOAuthCallback(
+        code: String?,
+        token: String?,
+        state: String? = null,
+        oauthError: String? = null,
+    ) {
         viewModelScope.launch {
+            if (!oauthError.isNullOrBlank()) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        authStage = AuthStage.Login,
+                        errorMessage = if (oauthError.equals("access_denied", ignoreCase = true)) {
+                            "Google sign-in was cancelled."
+                        } else {
+                            oauthError
+                        },
+                    )
+                }
+                return@launch
+            }
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             if (!token.isNullOrBlank()) {
+                if (!repository.verifyAndConsumeOAuthState(state)) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            authStage = AuthStage.Login,
+                            errorMessage = "OAuth state mismatch. Please retry Google sign-in.",
+                        )
+                    }
+                    return@launch
+                }
                 repository.saveToken(token)
-                switchTab(MobileTab.Dashboard)
                 restoreSession()
             } else if (!code.isNullOrBlank()) {
-                runCatching { repository.exchangeOAuthCode(code) }
+                runCatching { repository.exchangeOAuthCode(code = code, state = state) }
                     .onSuccess { user ->
-                        _uiState.update { it.copy(user = user, isLoading = false) }
+                        val targetTab = consumePendingTabOrDefault(MobileTab.Dashboard)
+                        _uiState.update { it.copy(user = user, isLoading = false, currentTab = targetTab) }
                         triggerWelcomeNotification(user)
-                        switchTab(MobileTab.Dashboard)
                         refreshWorkspace()
                     }
                     .onFailure { error ->
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
+                                authStage = AuthStage.Login,
                                 errorMessage = error.message ?: "OAuth token exchange failed.",
                             )
                         }
@@ -424,11 +516,53 @@ class PlacePrepViewModel(
                 state.copy(
                     tasks = state.tasks.filterNot { it.id == taskId },
                     todayTasks = state.todayTasks.filterNot { it.id == taskId },
+                    infoMessage = "Task deleted.",
                 )
             }
             runCatching { repository.deleteTask(taskId) }
                 .onFailure {
                     refreshWorkspace()
+                }
+        }
+    }
+
+    fun updateTaskDetails(
+        taskId: String,
+        title: String,
+        description: String?,
+        category: String,
+        priority: String,
+        estimatedMinutes: Int,
+    ) {
+        viewModelScope.launch {
+            val updates = buildMap<String, Any?> {
+                put("title", title.trim())
+                put("category", category)
+                put("priority", priority)
+                put("estimatedMinutes", estimatedMinutes)
+                if (description != null) {
+                    put("description", description.trim())
+                }
+            }
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            runCatching { repository.updateTask(taskId, updates) }
+                .onSuccess { updated ->
+                    _uiState.update { state ->
+                        state.copy(
+                            tasks = state.tasks.map { if (it.id == updated.id) updated else it },
+                            todayTasks = state.todayTasks.map { if (it.id == updated.id) updated else it },
+                            isLoading = false,
+                            infoMessage = "Task updated: ${updated.title}",
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = error.message ?: "Failed to update task.",
+                        )
+                    }
                 }
         }
     }
@@ -520,28 +654,42 @@ class PlacePrepViewModel(
     }
 
     fun engagePowerPocket() {
+        startPowerPocketForTask(null)
+    }
+
+    fun engagePowerPocketForTask(task: TaskItem) {
+        startPowerPocketForTask(task)
+    }
+
+    private fun startPowerPocketForTask(task: TaskItem?) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             runCatching {
-                val suggestion = repository.generateQuickTask()
-                val session = repository.startPowerPocket(
-                    title = suggestion.task.title,
-                    notes = suggestion.suggestionLine,
-                )
-                suggestion to session
-            }.onSuccess { (suggestion, session) ->
+                if (task != null) {
+                    repository.startPowerPocket(
+                        title = task.title,
+                        notes = "${task.category.uppercase()} • ${task.estimatedMinutes} min focus sprint",
+                    )
+                } else {
+                    val suggestion = repository.generateQuickTask()
+                    repository.startPowerPocket(
+                        title = suggestion.task.title,
+                        notes = suggestion.suggestionLine,
+                    )
+                }
+            }.onSuccess { session ->
                 _uiState.update {
                     it.copy(
-                        quickTask = suggestion,
                         activePowerPocket = session,
                         isLoading = false,
+                        infoMessage = "Focus session started: ${session.title ?: "Power Pocket"}",
                     )
                 }
             }.onFailure { error ->
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = error.message ?: "Unable to engage Power Pocket.",
+                        errorMessage = error.message ?: "Unable to start focus session.",
                     )
                 }
             }
@@ -578,9 +726,18 @@ class PlacePrepViewModel(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             runCatching { repository.sendMentorMessage(message) }
                 .onSuccess { reply ->
+                    val deduplicated = reply.history.distinctBy { it.id }
+                    val processedHistory = deduplicated.map { msg ->
+                        if (msg.role.equals("assistant", true) && msg.actionProposal == null) {
+                            val proposal = parseActionProposalFromText(msg.content)
+                            if (proposal != null) msg.copy(actionProposal = proposal) else msg
+                        } else {
+                            msg
+                        }
+                    }
                     _uiState.update {
                         it.copy(
-                            mentorHistory = reply.history,
+                            mentorHistory = processedHistory,
                             isLoading = false,
                         )
                     }
@@ -589,11 +746,66 @@ class PlacePrepViewModel(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = error.message ?: "Unable to contact Nocturne Mentor.",
+                            errorMessage = error.message ?: "Unable to contact PlacePrep Copilot.",
                         )
                     }
                 }
         }
+    }
+
+    fun approveAndExecuteAction(messageId: String, proposal: ActionProposal) {
+        createTask(
+            title = proposal.title,
+            description = proposal.description,
+            category = proposal.category,
+            priority = proposal.priority,
+            estimatedMinutes = proposal.estimatedMinutes,
+        )
+        _uiState.update { current ->
+            val updatedHistory = current.mentorHistory.map { msg ->
+                if (msg.id == messageId) msg.copy(actionExecuted = true) else msg
+            }
+            current.copy(
+                mentorHistory = updatedHistory,
+                infoMessage = "Action executed: '${proposal.title}' added to your schedule."
+            )
+        }
+    }
+
+    fun dismissActionProposal(messageId: String) {
+        _uiState.update { current ->
+            val updatedHistory = current.mentorHistory.map { msg ->
+                if (msg.id == messageId) msg.copy(actionProposal = null) else msg
+            }
+            current.copy(mentorHistory = updatedHistory)
+        }
+    }
+
+    private fun parseActionProposalFromText(content: String): ActionProposal? {
+        val lower = content.lowercase()
+        if (lower.contains("practice") || lower.contains("task") || lower.contains("action") || lower.contains("problem") || lower.contains("revision") || lower.contains("directive")) {
+            val title = when {
+                lower.contains("sliding window") -> "Practice: Sliding Window Maximum"
+                lower.contains("two pointer") -> "Practice: Two Pointers & Container With Most Water"
+                lower.contains("dynamic programming") || lower.contains("dp") -> "Practice: 1D Dynamic Programming (Climbing Stairs)"
+                lower.contains("tree") || lower.contains("bst") -> "Practice: Binary Tree Invert & Depth"
+                lower.contains("graph") || lower.contains("bfs") || lower.contains("dfs") -> "Practice: Graph BFS / Connected Components"
+                lower.contains("binary search") -> "Practice: Binary Search On Answer Space"
+                lower.contains("sql") || lower.contains("dbms") -> "Practice: Complex SQL Joins & Window Functions"
+                lower.contains("system design") -> "Study: Scalable Cache Invalidation Architecture"
+                else -> "Targeted Practice: High-Frequency Interview Patterns"
+            }
+            val category = if (lower.contains("sql") || lower.contains("dbms")) "Core" else if (lower.contains("system design")) "System Design" else "DSA"
+            return ActionProposal(
+                title = title,
+                category = category,
+                priority = "high",
+                estimatedMinutes = 45,
+                scheduledFor = "today",
+                description = "Recommended by PlacePrep Copilot based on diagnostic gap analysis.",
+            )
+        }
+        return null
     }
 
     fun clearMentorHistory() {
@@ -700,44 +912,30 @@ class PlacePrepViewModel(
 
     // --- Coding Lab ---
     fun resolveCodingProblem(slugOrTitle: String) {
+        val query = slugOrTitle.trim().ifBlank { "1" }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            runCatching { repository.resolveCodingProblem(slugOrTitle) }
+            runCatching { repository.resolveCodingProblem(query) }
                 .onSuccess { problem ->
                     val lang = _uiState.value.codingLanguage
                     val starter = problem.starterCode[lang]
                         ?: problem.starterCode["python"]
-                        ?: "class Solution:\n    def solve(self, *args):\n        pass\n"
+                        ?: getDefaultStarterCode(lang)
                     _uiState.update {
                         it.copy(
                             selectedCodingProblem = problem,
                             codingSourceCode = starter,
                             codingRunResult = null,
                             isLoading = false,
+                            infoMessage = "Loaded: #${problem.number ?: ""} ${problem.title}"
                         )
                     }
                 }
                 .onFailure { error ->
-                    // Fallback so Coding Lab never crashes even if offline or problem unknown!
-                    val fallbackProblem = CodingProblemSummary(
-                        number = "1",
-                        title = slugOrTitle.ifBlank { "Two Sum" },
-                        slug = "two-sum",
-                        difficulty = "Easy",
-                        category = "DSA",
-                        description = "Given an array of integers nums and an integer target, return indices of the two numbers such that they add up to target.",
-                        starterCode = mapOf(
-                            "python" to "class Solution:\n    def twoSum(self, nums: List[int], target: int) -> List[int]:\n        # Hash map approach\n        seen = {}\n        for i, n in enumerate(nums):\n            diff = target - n\n            if diff in seen:\n                return [seen[diff], i]\n            seen[n] = i\n        return []\n",
-                            "java" to "class Solution {\n    public int[] twoSum(int[] nums, int target) {\n        // Your implementation\n        return new int[]{};\n    }\n}\n"
-                        )
-                    )
                     _uiState.update {
                         it.copy(
-                            selectedCodingProblem = fallbackProblem,
-                            codingSourceCode = fallbackProblem.starterCode["python"] ?: "",
-                            codingRunResult = null,
                             isLoading = false,
-                            infoMessage = "Loaded problem profile."
+                            errorMessage = error.message ?: "Could not find LeetCode problem '$query'. Please verify the number."
                         )
                     }
                 }
@@ -747,13 +945,26 @@ class PlacePrepViewModel(
     fun setCodingLanguage(language: String) {
         val problem = _uiState.value.selectedCodingProblem
         val code = problem?.starterCode?.get(language)
-            ?: _uiState.value.codingSourceCode
+            ?: getDefaultStarterCode(language)
         _uiState.update {
             it.copy(
                 codingLanguage = language,
                 codingSourceCode = code,
             )
         }
+    }
+
+    private fun getDefaultStarterCode(lang: String): String = when (lang.lowercase()) {
+        "python" -> "class Solution:\n    def solve(self, *args):\n        # Write solution here\n        pass\n"
+        "java" -> "class Main {\n    public static void main(String[] args) {\n        // Write solution here\n    }\n}\n"
+        "cpp" -> "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    // Write solution here\n    return 0;\n}\n"
+        "c" -> "#include <stdio.h>\n\nint main(void) {\n    // Write solution here\n    return 0;\n}\n"
+        "javascript" -> "function solve() {\n    // Write solution here\n}\n\nsolve();\n"
+        "typescript" -> "function solve(): void {\n    // Write solution here\n}\n\nsolve();\n"
+        "go" -> "package main\n\nimport \"fmt\"\n\nfunc main() {\n    // Write solution here\n    fmt.Println(\"Solution\")\n}\n"
+        "rust" -> "fn main() {\n    // Write solution here\n    println!(\"Solution\");\n}\n"
+        "mysql" -> "-- Write your MySQL query below\nSELECT * FROM table_name;\n"
+        else -> "// Write your solution here\n"
     }
 
     fun updateCodingSourceCode(code: String) {

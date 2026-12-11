@@ -15,6 +15,7 @@ import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -91,7 +92,8 @@ public class StorageService {
 
         boolean isApk = "apk".equalsIgnoreCase(ext) || (folder != null && folder.toLowerCase().contains("apk"));
         String resourceType = isApk ? "raw" : "auto";
-        final String uploadFilename = isApk ? (originalName.replaceAll("(?i)\\.apk$", "") + ".bin") : originalName;
+        // Cloudinary allows .zip raw uploads while rejecting .apk and .bin on standard accounts
+        final String uploadFilename = isApk ? (originalName.replaceAll("(?i)\\.apk$", "") + ".zip") : originalName;
 
         long timestamp = System.currentTimeMillis() / 1000;
         String cleanFolder = folder != null && !folder.isBlank() ? folder.trim() : "general";
@@ -187,6 +189,27 @@ public class StorageService {
             clean = clean.substring("local:".length());
         }
         return Paths.get(uploadDir, clean).toAbsolutePath();
+    }
+
+    public String buildSignedRawDownloadUrl(String publicId) {
+        if (!isCloudinaryConfigured() || publicId == null || publicId.isBlank()) {
+            return null;
+        }
+        String cleanPublicId = publicId.trim();
+        long timestamp = System.currentTimeMillis() / 1000;
+        String toSign = "attachment=true&public_id=" + cleanPublicId
+                + "&timestamp=" + timestamp
+                + "&type=upload"
+                + cloudinaryApiSecret.trim();
+        String signature = sha1Hex(toSign);
+
+        return "https://api.cloudinary.com/v1_1/" + cloudinaryCloudName.trim() + "/raw/download"
+                + "?api_key=" + URLEncoder.encode(cloudinaryApiKey.trim(), StandardCharsets.UTF_8)
+                + "&attachment=true"
+                + "&public_id=" + URLEncoder.encode(cleanPublicId, StandardCharsets.UTF_8)
+                + "&signature=" + signature
+                + "&timestamp=" + timestamp
+                + "&type=upload";
     }
 
     private static String sha1Hex(String input) {

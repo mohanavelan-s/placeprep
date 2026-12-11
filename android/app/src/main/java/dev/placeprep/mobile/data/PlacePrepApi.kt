@@ -33,6 +33,9 @@ interface PlacePrepApi {
     @GET("auth/me")
     suspend fun getMe(): ApiEnvelope<MobileUser>
 
+    @GET("invites/preview")
+    suspend fun previewInvite(@Query("code") code: String): ApiEnvelope<InvitePreviewResponse>
+
     // --- Progress & Diagnostics ---
     @GET("progress/summary")
     suspend fun getProgressSummary(): ApiEnvelope<ProgressSummary>

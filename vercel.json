@@ -17,6 +17,10 @@
       "destination": "https://placeprep-production-cc7278c1.up.railway.app/oauth/$1"
     },
     {
+      "source": "/.well-known/assetlinks.json",
+      "destination": "/.well-known/assetlinks.json"
+    },
+    {
       "source": "/.well-known/(.*)",
       "destination": "https://placeprep-production-cc7278c1.up.railway.app/.well-known/$1"
     },

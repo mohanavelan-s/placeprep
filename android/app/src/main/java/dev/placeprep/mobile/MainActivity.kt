@@ -13,19 +13,25 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.browser.auth.AuthTabIntent
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import dev.placeprep.mobile.notification.PlacePrepNotificationManager
 import dev.placeprep.mobile.ui.MobileTab
 import dev.placeprep.mobile.ui.PlacePrepApp
 import dev.placeprep.mobile.ui.PlacePrepViewModel
+import dev.placeprep.mobile.util.OAuthLauncher
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel by viewModels<PlacePrepViewModel> {
         PlacePrepViewModel.factory((application as PlacePrepApplication).repository, applicationContext)
     }
+
+    private lateinit var authTabLauncher: ActivityResultLauncher<Intent>
 
     private val requestNotificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
@@ -38,6 +44,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+
+        authTabLauncher = AuthTabIntent.registerActivityResultLauncher(this) { result ->
+            val resultUri = result.resultUri
+            if (result.resultCode == AuthTabIntent.RESULT_OK && resultUri != null) {
+                val token = resultUri.getQueryParameter("token")
+                val code = resultUri.getQueryParameter("code")
+                val state = resultUri.getQueryParameter("state")
+                val oauthError = resultUri.getQueryParameter("error_description")
+                    ?: resultUri.getQueryParameter("error")
+                viewModel.handleOAuthCallback(code, token, state, oauthError)
+            } else if (result.resultCode == AuthTabIntent.RESULT_CANCELED) {
+                viewModel.clearErrorMessage()
+            }
+        }
 
         // Request notification permission on Android 13+
         checkAndRequestNotificationPermission()
@@ -49,7 +70,15 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
 
         setContent {
-            PlacePrepApp(viewModel = viewModel)
+            PlacePrepApp(
+                viewModel = viewModel,
+                onLaunchGoogleAuth = {
+                    OAuthLauncher.launch(
+                        context = this,
+                        authTabLauncher = authTabLauncher,
+                    )
+                },
+            )
         }
     }
 
@@ -102,56 +131,73 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
 
-        // 1. Notification Tap extras
+        // 1. Notification Tap extras: Check EXTRA_ROUTE, route, target_route, taskId
         val extraRoute = intent.getStringExtra(PlacePrepNotificationManager.EXTRA_ROUTE)
+            ?: intent.getStringExtra("route")
+            ?: intent.getStringExtra("target_route")
+            ?: intent.extras?.getString("route")
+            ?: intent.extras?.getString("target_route")
+            ?: intent.extras?.getString(PlacePrepNotificationManager.EXTRA_ROUTE)
+
         if (!extraRoute.isNullOrBlank()) {
             routeToTarget(extraRoute)
             return
         }
 
-        // 2. Deep links (placeprep:// or https://mvdev.in)
+        val taskId = intent.getStringExtra(PlacePrepNotificationManager.EXTRA_TASK_ID)
+            ?: intent.getStringExtra("taskId")
+            ?: intent.getStringExtra("extra_task_id")
+            ?: intent.extras?.getString("taskId")
+            ?: intent.extras?.getString("extra_task_id")
+        if (!taskId.isNullOrBlank()) {
+            viewModel.navigateToRoute(MobileTab.Tasks)
+            return
+        }
+
+        // 2. Deep links (placeprep:// or https://...)
         val data: Uri? = intent.data
         if (data != null) {
-            val scheme = data.scheme
-            val host = data.host
-            val path = data.path
+            val scheme = data.scheme?.lowercase()
+            val host = data.host?.lowercase() ?: ""
+            val path = data.path ?: ""
 
             if (scheme == "placeprep") {
-                when (host) {
-                    "tasks" -> viewModel.switchTab(MobileTab.Tasks)
-                    "architect" -> viewModel.switchTab(MobileTab.Architect)
-                    "assessments" -> viewModel.switchTab(MobileTab.Assessments)
-                    "coding" -> viewModel.switchTab(MobileTab.CodingLab)
-                    "progress" -> viewModel.switchTab(MobileTab.Progress)
-                    "mentor" -> viewModel.switchTab(MobileTab.Mentor)
-                    "settings" -> viewModel.switchTab(MobileTab.Settings)
-                    "dashboard" -> viewModel.switchTab(MobileTab.Dashboard)
-                    "oauth" -> {
-                        val token = data.getQueryParameter("token")
-                        val code = data.getQueryParameter("code")
-                        viewModel.handleOAuthCallback(code, token)
-                    }
-                }
-            } else if (scheme == "https" && (host == "mvdev.in" || host == "placeprep-nine.vercel.app")) {
-                if (path?.contains("oauth/callback") == true) {
+                if (host == "oauth" || path.contains("oauth")) {
                     val token = data.getQueryParameter("token")
                     val code = data.getQueryParameter("code")
-                    viewModel.handleOAuthCallback(code, token)
+                    val state = data.getQueryParameter("state")
+                    val oauthError = data.getQueryParameter("error_description")
+                        ?: data.getQueryParameter("error")
+                    viewModel.handleOAuthCallback(code, token, state, oauthError)
+                } else {
+                    routeToTarget("$host$path")
+                }
+            } else if (scheme == "https" || scheme == "http") {
+                if (path.contains("oauth/callback")) {
+                    val token = data.getQueryParameter("token")
+                    val code = data.getQueryParameter("code")
+                    val state = data.getQueryParameter("state")
+                    val oauthError = data.getQueryParameter("error_description")
+                        ?: data.getQueryParameter("error")
+                    viewModel.handleOAuthCallback(code, token, state, oauthError)
+                } else {
+                    routeToTarget(path)
                 }
             }
         }
     }
 
     private fun routeToTarget(route: String) {
+        val clean = route.lowercase().trim().removePrefix("/")
         when {
-            route.contains("tasks") -> viewModel.switchTab(MobileTab.Tasks)
-            route.contains("architect") -> viewModel.switchTab(MobileTab.Architect)
-            route.contains("assessments") -> viewModel.switchTab(MobileTab.Assessments)
-            route.contains("coding") -> viewModel.switchTab(MobileTab.CodingLab)
-            route.contains("progress") -> viewModel.switchTab(MobileTab.Progress)
-            route.contains("mentor") -> viewModel.switchTab(MobileTab.Mentor)
-            route.contains("settings") -> viewModel.switchTab(MobileTab.Settings)
-            else -> viewModel.switchTab(MobileTab.Dashboard)
+            clean.startsWith("task") -> viewModel.navigateToRoute(MobileTab.Tasks)
+            clean.startsWith("prep-architect") || clean.startsWith("architect") || clean.startsWith("curriculum") -> viewModel.navigateToRoute(MobileTab.Architect)
+            clean.startsWith("assessment") -> viewModel.navigateToRoute(MobileTab.Assessments)
+            clean.startsWith("coding") || clean.startsWith("code") -> viewModel.navigateToRoute(MobileTab.CodingLab)
+            clean.startsWith("progress") || clean.startsWith("analytic") -> viewModel.navigateToRoute(MobileTab.Progress)
+            clean.startsWith("mentor") || clean.startsWith("coach") || clean.startsWith("ai") -> viewModel.navigateToRoute(MobileTab.Mentor)
+            clean.startsWith("setting") || clean.startsWith("profile") -> viewModel.navigateToRoute(MobileTab.Settings)
+            else -> viewModel.navigateToRoute(MobileTab.Dashboard)
         }
     }
 }

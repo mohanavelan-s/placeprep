@@ -16,7 +16,7 @@ val versionNameValue = (project.findProperty("PLACEPREP_VERSION_NAME") as String
 val defaultApiBaseUrl = (project.findProperty("PLACEPREP_API_BASE_URL") as String?)
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
-    ?: "http://10.0.2.2:5000/api/"
+    ?: "https://placeprep-production-cc7278c1.up.railway.app/api/"
 val debugApiBaseUrl = (project.findProperty("PLACEPREP_API_BASE_URL_DEBUG") as String?)
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
@@ -32,7 +32,7 @@ val appName = (project.findProperty("PLACEPREP_APP_NAME") as String?)
 val debugAppName = (project.findProperty("PLACEPREP_DEBUG_APP_NAME") as String?)
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
-    ?: "$appName Dev"
+    ?: appName
 
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -53,7 +53,7 @@ val releaseSigningReady =
 
 android {
     namespace = "dev.placeprep.mobile"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "dev.placeprep.mobile"
@@ -89,7 +89,8 @@ android {
             buildConfigField("String", "API_BASE_URL", "\"$debugApiBaseUrl\"")
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             if (releaseSigningReady) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -158,7 +159,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
-    implementation("androidx.browser:browser:1.8.0")
+    implementation("androidx.browser:browser:1.9.0")
 
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
