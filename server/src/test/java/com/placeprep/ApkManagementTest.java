@@ -1,5 +1,8 @@
 package com.placeprep;
 
+import com.placeprep.controller.ApkController;
+import com.placeprep.model.ApkVersion;
+import com.placeprep.service.ApkService;
 import com.placeprep.service.StorageService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -8,9 +11,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.nio.file.Path;
+import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -40,5 +47,25 @@ public class ApkManagementTest {
         Path path = storageService.resolveLocalPath("/uploads/apk/test.apk");
         assertNotNull(path);
         assertTrue(path.toString().endsWith("apk/test.apk") || path.toString().endsWith("apk\\test.apk"));
+    }
+
+    @Test
+    void testMissingPrivateApkReturnsNotFoundInsteadOfBrokenRedirect() {
+        ApkService apkService = mock(ApkService.class);
+        ApkController controller = new ApkController(apkService, storageService);
+
+        UUID id = UUID.randomUUID();
+        ApkVersion missingLegacy = new ApkVersion();
+        missingLegacy.setId(id);
+        missingLegacy.setFileName("app-release.apk");
+        missingLegacy.setFileUrl("private://apk/non-existent-build.apk");
+        missingLegacy.setStorageProvider("local_private");
+
+        when(apkService.getApkById(id)).thenReturn(missingLegacy);
+
+        Object response = controller.downloadApk(id);
+        assertTrue(response instanceof org.springframework.http.ResponseEntity<?>);
+        var entity = (org.springframework.http.ResponseEntity<?>) response;
+        assertEquals(404, entity.getStatusCode().value());
     }
 }

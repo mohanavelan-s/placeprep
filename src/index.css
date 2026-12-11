@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500;600;700&family=Inter:wght@300;400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -6,55 +6,55 @@
 
 @layer base {
   :root {
-    --background: 240 13% 4%;
-    --foreground: 0 0% 90%;
+    --background: 240 14% 3%;
+    --foreground: 0 0% 92%;
 
-    --card: 240 11% 8%;
-    --card-foreground: 0 0% 90%;
+    --card: 240 11% 7%;
+    --card-foreground: 0 0% 92%;
 
-    --popover: 240 11% 8%;
-    --popover-foreground: 0 0% 90%;
+    --popover: 240 11% 7%;
+    --popover-foreground: 0 0% 92%;
 
-    --primary: 0 55% 33%;
-    --primary-foreground: 0 0% 94%;
+    --primary: 356 72% 46%;
+    --primary-foreground: 0 0% 98%;
 
-    --secondary: 240 8% 12%;
-    --secondary-foreground: 0 0% 82%;
+    --secondary: 240 9% 12%;
+    --secondary-foreground: 0 0% 86%;
 
     --muted: 240 9% 10%;
-    --muted-foreground: 0 0% 60%;
+    --muted-foreground: 240 5% 60%;
 
     --accent: 38 40% 38%;
     --accent-foreground: 0 0% 96%;
 
-    --destructive: 0 65% 40%;
-    --destructive-foreground: 0 0% 94%;
+    --destructive: 356 72% 46%;
+    --destructive-foreground: 0 0% 98%;
 
-    --success: 150 35% 42%;
-    --success-foreground: 0 0% 96%;
+    --success: 152 45% 42%;
+    --success-foreground: 0 0% 98%;
 
-    --border: 240 8% 17%;
-    --input: 240 9% 16%;
-    --ring: 0 55% 33%;
+    --border: 240 8% 16%;
+    --input: 240 9% 14%;
+    --ring: 356 72% 46%;
 
     --radius: 1rem;
 
-    --glow-primary: 0 0 30px hsl(0 55% 33% / 0.12);
-    --glow-primary-intense: 0 0 50px hsl(0 55% 33% / 0.2), 0 0 100px hsl(0 55% 33% / 0.06);
+    --glow-primary: 0 0 30px hsl(356 72% 46% / 0.12);
+    --glow-primary-intense: 0 0 50px hsl(356 72% 46% / 0.22), 0 0 100px hsl(356 72% 46% / 0.08);
     --glow-accent: 0 0 20px hsl(38 40% 38% / 0.1);
-    --glow-ember: 0 0 60px hsl(0 50% 20% / 0.06);
+    --glow-ember: 0 0 60px hsl(356 65% 20% / 0.08);
 
     --font-heading: 'Cormorant Garamond', 'Georgia', serif;
     --font-body: 'Inter', system-ui, sans-serif;
 
-    --sidebar-background: 240 13% 5%;
-    --sidebar-foreground: 0 0% 80%;
-    --sidebar-primary: 0 55% 33%;
-    --sidebar-primary-foreground: 0 0% 94%;
-    --sidebar-accent: 240 8% 12%;
-    --sidebar-accent-foreground: 0 0% 80%;
-    --sidebar-border: 240 8% 17%;
-    --sidebar-ring: 0 55% 33%;
+    --sidebar-background: 240 14% 4.5%;
+    --sidebar-foreground: 0 0% 84%;
+    --sidebar-primary: 356 72% 46%;
+    --sidebar-primary-foreground: 0 0% 98%;
+    --sidebar-accent: 240 9% 11%;
+    --sidebar-accent-foreground: 0 0% 88%;
+    --sidebar-border: 240 8% 16%;
+    --sidebar-ring: 356 72% 46%;
   }
 }
 
@@ -314,6 +314,262 @@
     box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.02);
   }
 
+  /* ---- PlacePrep Nocturne Neo-Tactile Design Language ---- */
+  .nocturne-card {
+    background: linear-gradient(180deg, hsl(240 11% 8.5%) 0%, hsl(240 11% 6%) 100%);
+    border: 1px solid hsl(240 8% 18% / 0.85);
+    border-radius: 1.25rem;
+    box-shadow: 0 8px 32px -4px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    position: relative;
+  }
+
+  .nocturne-card-elevated {
+    background: linear-gradient(180deg, hsl(240 10% 11%) 0%, hsl(240 11% 7.5%) 100%);
+    border: 1px solid hsl(240 8% 22% / 0.9);
+    border-radius: 1.25rem;
+    box-shadow: 0 12px 40px -6px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  /* ---- Tactile Intelligence Components (Reference A, B, C) ---- */
+  .tactile-card-editorial {
+    background: linear-gradient(180deg, hsl(240 12% 9%) 0%, hsl(240 12% 6%) 100%);
+    border: 1px solid hsl(240 8% 20% / 0.8);
+    border-radius: 1.5rem;
+    box-shadow:
+      0 20px 50px -10px rgba(0, 0, 0, 0.8),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .tactile-card-editorial::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 15%;
+    right: 15%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
+    pointer-events: none;
+  }
+
+  /* Tactile Pill Primary Button (Reference B & C) */
+  .tactile-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background: linear-gradient(180deg, hsl(356 75% 52%) 0%, hsl(356 75% 42%) 100%);
+    border: 1px solid hsl(356 75% 60% / 0.6);
+    border-radius: 9999px;
+    box-shadow:
+      0 4px 16px -2px hsl(356 75% 45% / 0.45),
+      inset 0 1px 0 rgba(255, 255, 255, 0.28),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.3);
+    color: #ffffff;
+    font-weight: 600;
+    font-size: 0.875rem;
+    letter-spacing: 0.02em;
+    padding: 0.65rem 1.4rem;
+    cursor: pointer;
+    transition: all 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .tactile-btn-primary:hover {
+    background: linear-gradient(180deg, hsl(356 75% 56%) 0%, hsl(356 75% 46%) 100%);
+    box-shadow:
+      0 6px 22px -2px hsl(356 75% 45% / 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    transform: translateY(-1px);
+  }
+  .tactile-btn-primary:active {
+    transform: scale(0.97) translateY(0);
+    box-shadow:
+      0 2px 6px hsl(356 75% 45% / 0.3),
+      inset 0 1px 2px rgba(0, 0, 0, 0.4);
+  }
+
+  /* Tactile Pill Secondary Button (Reference B & C) */
+  .tactile-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background: linear-gradient(180deg, hsl(240 10% 12%) 0%, hsl(240 10% 8.5%) 100%);
+    border: 1px solid hsl(240 8% 22% / 0.85);
+    border-radius: 9999px;
+    box-shadow:
+      0 3px 10px rgba(0, 0, 0, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    color: hsl(var(--foreground) / 0.9);
+    font-weight: 500;
+    font-size: 0.875rem;
+    padding: 0.65rem 1.25rem;
+    cursor: pointer;
+    transition: all 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .tactile-btn-secondary:hover {
+    background: linear-gradient(180deg, hsl(240 10% 15%) 0%, hsl(240 10% 10%) 100%);
+    border-color: hsl(240 8% 30%);
+    color: #ffffff;
+    transform: translateY(-1px);
+  }
+  .tactile-btn-secondary:active {
+    transform: scale(0.97);
+  }
+
+  /* Tactile Capsule Segmented Tray (Reference A: Jour / Semaine / Mois & Reference C) */
+  .tactile-capsule-tray {
+    display: inline-flex;
+    align-items: center;
+    background: hsl(240 12% 5.5%);
+    border: 1px solid hsl(240 8% 18% / 0.9);
+    border-radius: 9999px;
+    padding: 3px;
+    box-shadow:
+      inset 0 2px 5px rgba(0, 0, 0, 0.6),
+      0 1px 0 rgba(255, 255, 255, 0.04);
+    gap: 3px;
+  }
+
+  .tactile-capsule-item {
+    border-radius: 9999px;
+    padding: 0.35rem 0.9rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: hsl(var(--muted-foreground));
+    background: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .tactile-capsule-item:hover {
+    color: hsl(var(--foreground));
+  }
+  .tactile-capsule-item-active {
+    background: linear-gradient(180deg, hsl(240 10% 16%) 0%, hsl(240 10% 11%) 100%);
+    border-color: hsl(240 8% 26%);
+    color: #ffffff;
+    box-shadow:
+      0 2px 8px rgba(0, 0, 0, 0.5),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+  .tactile-capsule-item-active-crimson {
+    background: linear-gradient(180deg, hsl(356 75% 50%) 0%, hsl(356 75% 40%) 100%);
+    border-color: hsl(356 75% 60% / 0.5);
+    color: #ffffff;
+    box-shadow:
+      0 2px 10px hsl(356 75% 45% / 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  }
+
+  /* Tactile Cushion Input (Reference B) */
+  .tactile-cushion-input {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    background: linear-gradient(180deg, hsl(240 13% 5%) 0%, hsl(240 13% 6.5%) 100%);
+    border: 1px solid hsl(240 8% 18%);
+    border-radius: 9999px;
+    padding: 0.75rem 1.15rem;
+    box-shadow:
+      inset 0 2px 4px rgba(0, 0, 0, 0.6),
+      0 1px 0 rgba(255, 255, 255, 0.03);
+    transition: all 200ms ease;
+  }
+  .tactile-cushion-input:focus-within {
+    border-color: hsl(356 75% 50% / 0.8);
+    box-shadow:
+      0 0 0 3px hsl(356 75% 50% / 0.18),
+      inset 0 2px 4px rgba(0, 0, 0, 0.5);
+  }
+
+  /* Tactile Badge */
+  .tactile-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border-radius: 9999px;
+    border: 1px solid hsl(240 8% 22% / 0.85);
+    background: linear-gradient(180deg, hsl(240 10% 12% / 0.8) 0%, hsl(240 10% 8% / 0.8) 100%);
+    padding: 0.25rem 0.75rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: hsl(var(--foreground) / 0.85);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+  .tactile-badge-crimson {
+    border-color: hsl(356 75% 46% / 0.45);
+    background: linear-gradient(180deg, hsl(356 75% 46% / 0.18) 0%, hsl(356 75% 46% / 0.08) 100%);
+    color: hsl(356 85% 72%);
+    box-shadow: 0 0 12px hsl(356 75% 46% / 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  .nocturne-button-primary {
+    background: linear-gradient(180deg, hsl(356 75% 50%) 0%, hsl(356 75% 42%) 100%);
+    border: 1px solid hsl(356 75% 58% / 0.5);
+    box-shadow: 0 2px 10px hsl(356 75% 45% / 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+    font-weight: 500;
+    transition: all 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .nocturne-button-primary:hover {
+    background: linear-gradient(180deg, hsl(356 75% 54%) 0%, hsl(356 75% 45%) 100%);
+    box-shadow: 0 4px 14px hsl(356 75% 45% / 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  }
+  .nocturne-button-primary:active {
+    transform: scale(0.98);
+    box-shadow: 0 1px 4px hsl(356 75% 45% / 0.2), inset 0 1px 0 rgba(0, 0, 0, 0.2);
+  }
+
+  .nocturne-button-secondary {
+    background: linear-gradient(180deg, hsl(240 10% 12%) 0%, hsl(240 10% 9%) 100%);
+    border: 1px solid hsl(240 8% 20% / 0.9);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    color: hsl(var(--foreground) / 0.9);
+    transition: all 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .nocturne-button-secondary:hover {
+    background: linear-gradient(180deg, hsl(240 10% 14%) 0%, hsl(240 10% 10.5%) 100%);
+    border-color: hsl(240 8% 26%);
+    color: #ffffff;
+  }
+  .nocturne-button-secondary:active {
+    transform: scale(0.98);
+  }
+
+  .nocturne-input-pill {
+    background: hsl(240 12% 5.5%);
+    border: 1px solid hsl(240 8% 18%);
+    border-radius: 9999px;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+    transition: all 200ms ease;
+  }
+  .nocturne-input-pill:focus-within {
+    border-color: hsl(356 75% 48% / 0.7);
+    box-shadow: 0 0 0 2px hsl(356 75% 48% / 0.18), inset 0 1px 2px rgba(0, 0, 0, 0.5);
+  }
+
+  .nocturne-badge {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 9999px;
+    border: 1px solid hsl(240 8% 20% / 0.8);
+    background: hsl(240 10% 10% / 0.7);
+    padding: 0.2rem 0.65rem;
+    font-size: 0.7rem;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    color: hsl(var(--muted-foreground));
+  }
+
+  .nocturne-badge-active {
+    background: hsl(356 75% 46% / 0.14);
+    border-color: hsl(356 75% 46% / 0.35);
+    color: hsl(356 75% 65%);
+  }
+
   /* ---- Ember animations ---- */
   .ember-pulse {
     animation: ember-pulse 4s ease-in-out infinite;
@@ -333,7 +589,7 @@
     left: 0;
     width: 100%;
     height: 1px;
-    background: linear-gradient(90deg, transparent, hsl(0 55% 33% / 0.3), transparent);
+    background: linear-gradient(90deg, transparent, hsl(356 72% 46% / 0.3), transparent);
   }
 }
 
@@ -343,6 +599,15 @@
 }
 
 @keyframes ember-breathe {
-  0%, 100% { box-shadow: 0 0 20px hsl(0 55% 33% / 0.08); }
-  50% { box-shadow: 0 0 40px hsl(0 55% 33% / 0.15); }
+  0%, 100% { box-shadow: 0 0 20px hsl(356 72% 46% / 0.08); }
+  50% { box-shadow: 0 0 40px hsl(356 72% 46% / 0.15); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

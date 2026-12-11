@@ -2101,35 +2101,64 @@ export async function uploadApk(file: File, payload: { version?: string } = {}) 
 
 export async function downloadApkVersion(versionId: string) {
   const token = getStoredToken();
-  const response = await fetch(`${API_BASE_URL}/apk/${versionId}/download`, {
-    headers: {
-      ...(token
-        ? {
-            Authorization: `Bearer ${token}`,
-          }
-        : {}),
-      ...(shouldAttachNgrokBypassHeader()
-        ? {
-            "ngrok-skip-browser-warning": "1",
-          }
-        : {}),
-    },
-  });
+  let lastError: Error | null = null;
 
-  if (!response.ok) {
-    const error = new Error(`APK download failed with status ${response.status}`);
-    console.error("[API] APK download failed.", { versionId, status: response.status });
-    throw error;
+  for (const apiBaseUrl of API_BASE_URLS) {
+    try {
+      const response = await fetch(`${apiBaseUrl}/apk/${versionId}/download`, {
+        headers: {
+          ...(token
+            ? {
+                Authorization: `Bearer ${token}`,
+              }
+            : {}),
+          ...(shouldAttachNgrokBypassHeader(apiBaseUrl)
+            ? {
+                "ngrok-skip-browser-warning": "1",
+              }
+            : {}),
+        },
+      });
+
+      if (!response.ok) {
+        let serverMessage = `APK download failed with status ${response.status}`;
+        try {
+          const payload = await response.json();
+          if (payload && typeof payload.message === "string" && payload.message.trim()) {
+            serverMessage = payload.message.trim();
+          }
+        } catch {
+          // ignore non-JSON error body
+        }
+        const err = new Error(serverMessage);
+        console.error("[API] APK download failed.", { versionId, status: response.status, apiBaseUrl });
+        if (response.status === 404 || response.status === 400 || response.status === 401 || response.status === 403) {
+          throw err;
+        }
+        lastError = err;
+        continue;
+      }
+
+      const blob = await response.blob();
+      const contentDisposition = response.headers.get("content-disposition") || "";
+      const fileNameMatch = /filename="?([^"]+)"?/i.exec(contentDisposition);
+
+      return {
+        blob,
+        fileName: fileNameMatch?.[1] || "placeprep-android.apk",
+      };
+    } catch (error) {
+      if (error instanceof TypeError) {
+        lastError = new Error(
+          "Unable to download the Android app right now. Please try again shortly.",
+        );
+        continue;
+      }
+      throw error;
+    }
   }
 
-  const blob = await response.blob();
-  const contentDisposition = response.headers.get("content-disposition") || "";
-  const fileNameMatch = /filename="?([^"]+)"?/i.exec(contentDisposition);
-
-  return {
-    blob,
-    fileName: fileNameMatch?.[1] || "placeprep-android.apk",
-  };
+  throw lastError ?? new Error("Unable to download the Android APK right now.");
 }
 
 function normalizeProgressSummary(data: unknown): ProgressSummary {

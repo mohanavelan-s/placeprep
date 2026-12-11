@@ -1,13 +1,26 @@
 import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
-import { KeyRound, Lock, ShieldCheck, UserPlus, UserRound } from "lucide-react";
+import {
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Flame,
+  KeyRound,
+  Lock,
+  Mail,
+  ShieldCheck,
+  Sparkles,
+  User,
+  UserRound,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { useQueryErrorLogger } from "@/hooks/use-query-error-logger";
 import { fetchInvitePreview } from "@/lib/api";
+import PlacePrepLogo from "@/components/PlacePrepLogo";
+import CrimsonHorizonGlow from "@/components/CrimsonHorizonGlow";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
 interface AuthPanelProps {
@@ -59,7 +72,6 @@ function getErrorDetail(error: unknown) {
   if (error instanceof Error && "detail" in error && typeof error.detail === "string") {
     return error.detail;
   }
-
   return undefined;
 }
 
@@ -73,10 +85,15 @@ export default function AuthPanel({
 }: AuthPanelProps) {
   const [mode, setMode] = useState<"login" | "register">(initialMode);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [showRegisterPassword, setShowRegisterPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
+
   const [loginForm, setLoginForm] = useState({
     identifier: "",
     password: "",
   });
+
   const [registerForm, setRegisterForm] = useState({
     name: "",
     username: "",
@@ -125,24 +142,26 @@ export default function AuthPanel({
                 await onLoginWithGoogle(response.credential);
                 toast.success("Signed in with Google.");
               } catch (error) {
-                toast.error(getErrorTitle(error, "Google sign in failed."));
+                toast.error(getErrorTitle(error, "Google sign-in failed."), {
+                  description: getErrorDetail(error),
+                });
               } finally {
-                setIsSubmitting(false);
+                if (mounted) setIsSubmitting(false);
               }
             }
           },
         });
 
         const container = document.getElementById("google-signin-btn-container");
-        if (container) {
+        if (container && mounted) {
           container.innerHTML = "";
           // @ts-expect-error Google GSI global
           window.google.accounts.id.renderButton(container, {
             theme: "filled_black",
             size: "large",
-            width: 340,
-            text: "continue_with",
             shape: "pill",
+            text: "signin_with",
+            width: 320,
           });
           setIsGoogleRendered(true);
         }
@@ -164,23 +183,28 @@ export default function AuthPanel({
     return () => {
       mounted = false;
     };
-  }, [googleClientId, onLoginWithGoogle, mode]);
+  }, [googleClientId, onLoginWithGoogle]);
 
-  function handleGoogleButtonClick() {
+  const handleGoogleButtonClick = () => {
     // @ts-expect-error Google GSI global
     if (window.google?.accounts?.id) {
       // @ts-expect-error Google GSI global
       window.google.accounts.id.prompt();
+    } else {
+      toast.error("Google Sign-In is initializing. Please retry in a moment.");
     }
-  }
+  };
 
   async function handleLogin(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setIsSubmitting(true);
 
     try {
-      await onLogin(loginForm);
-      toast.success("Signed in to PlacePrep.");
+      await onLogin({
+        identifier: loginForm.identifier.trim(),
+        password: loginForm.password,
+      });
+      toast.success("Signed in to workspace.");
     } catch (error) {
       toast.error(getErrorTitle(error, "Unable to sign in."), {
         description: getErrorDetail(error),
@@ -221,371 +245,369 @@ export default function AuthPanel({
   const inviteCodeValue = registerForm.inviteCode.trim();
   const invitePreview = invitePreviewQuery.data;
   const inviteIsValid = Boolean(invitePreview?.valid);
-  const inviteRoleLabel = invitePreview?.role === "observer"
-    ? "Observer"
-    : invitePreview?.role
-      ? invitePreview.role[0].toUpperCase() + invitePreview.role.slice(1)
-      : "";
+  const inviteRoleLabel =
+    invitePreview?.role === "observer"
+      ? "Observer"
+      : invitePreview?.role
+        ? invitePreview.role[0].toUpperCase() + invitePreview.role.slice(1)
+        : "";
   const registerDisabled =
-    isSubmitting
-    || invitePreviewQuery.isFetching
-    || Boolean(inviteCodeValue && invitePreviewQuery.isError)
-    || Boolean(inviteCodeValue && invitePreviewQuery.isFetched && !inviteIsValid);
+    isSubmitting ||
+    invitePreviewQuery.isFetching ||
+    Boolean(inviteCodeValue && invitePreviewQuery.isError) ||
+    Boolean(inviteCodeValue && invitePreviewQuery.isFetched && !inviteIsValid);
 
   return (
-    <div className="min-h-screen bg-background vignette relative overflow-hidden">
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,hsl(0_55%_33%_/_0.12),transparent_35%),radial-gradient(circle_at_bottom_right,hsl(38_40%_38%_/_0.12),transparent_30%)]" />
+    <div className="relative min-h-screen w-full flex items-center justify-center p-4 sm:p-6 md:p-10 bg-[#080809] overflow-hidden">
+      {/* Shared animated crimson horizon arc matching Welcome page */}
+      <CrimsonHorizonGlow variant="auth" />
 
-      <div className="relative z-10 mx-auto flex min-h-screen max-w-6xl flex-col justify-center gap-10 px-6 py-10 lg:grid lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
-        <motion.section
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8 }}
-          className="space-y-8"
-        >
-          <div className="space-y-4">
-            <p className="text-[10px] uppercase tracking-[0.4em] text-muted-foreground">
-              PlacePrep access
-            </p>
-            <h1 className="max-w-2xl font-heading text-5xl font-light leading-none text-foreground md:text-7xl">
-              Enter the system and keep the work exact.
+      {/* Main Reference B Art-Directed Card */}
+      <motion.div
+        initial={{ opacity: 0, y: 16, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+        className="relative z-10 w-full max-w-md"
+      >
+        <div className="tactile-card-editorial p-6 sm:p-8 md:p-10">
+          {/* Centered PlacePrep Emblem (Reference B: 3D Emblem in Cushion) */}
+          <div className="flex flex-col items-center text-center">
+            <div className="relative mb-5 flex h-20 w-20 items-center justify-center rounded-[1.75rem] border border-white/10 bg-gradient-to-b from-white/[0.06] to-transparent p-1 shadow-[0_12px_30px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.2)]">
+              <div className="flex h-full w-full items-center justify-center rounded-[1.5rem] bg-gradient-to-b from-card to-background shadow-[inset_0_2px_4px_rgba(0,0,0,0.6)]">
+                <PlacePrepLogo compact className="h-10 w-10 text-primary drop-shadow-[0_2px_8px_hsl(var(--primary)/0.6)]" />
+              </div>
+              <div className="absolute -inset-0.5 rounded-[1.85rem] border border-primary/20 pointer-events-none" />
+            </div>
+
+            {/* Confident Welcome Typography */}
+            <h1 className="font-heading text-3xl sm:text-4xl font-medium tracking-tight text-foreground">
+              {mode === "login" ? "Welcome Back" : "Create Workspace"}
             </h1>
-            <p className="max-w-xl text-sm leading-6 text-muted-foreground md:text-base">
-              Your roadmap, mentor, progress signals, and task engine stay behind one private
-              entrance built for consistent placement prep.
+            <p className="mt-1 text-xs sm:text-sm text-muted-foreground font-sans">
+              {mode === "login" ? "Sign in to continue your preparation streak" : "Deploy your personalized placement roadmap"}
             </p>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-3">
-            {[
-              {
-                title: "Live auth",
-                copy: "JWT-backed sign in, open free signup, and college-code upgrades against the running API.",
-              },
-              {
-                title: "Private workspace",
-                copy: "Your plan, your mentor, your progress signals in one focused system.",
-              },
-              {
-                title: "Tracked work",
-                copy: "Tasks, streaks, and readiness are stored and updated in real time.",
-              },
-            ].map((item) => (
-              <div
-                key={item.title}
-                className="rounded-[1.65rem] border border-border/70 bg-gradient-surface p-5"
+          {/* Mode Switcher Segmented Capsule (Reference A & C) */}
+          <div className="mt-6 flex justify-center">
+            <div className="tactile-capsule-tray w-full max-w-xs justify-center">
+              <button
+                type="button"
+                onClick={() => setMode("login")}
+                className={`tactile-capsule-item flex-1 text-center py-2 ${
+                  mode === "login" ? "tactile-capsule-item-active text-foreground font-semibold" : ""
+                }`}
               >
-                <p className="mb-2 text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
-                  {item.title}
-                </p>
-                <p className="text-sm text-foreground/75">{item.copy}</p>
-              </div>
-            ))}
+                Sign in
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("register")}
+                className={`tactile-capsule-item flex-1 text-center py-2 ${
+                  mode === "register" ? "tactile-capsule-item-active text-foreground font-semibold" : ""
+                }`}
+              >
+                Register
+              </button>
+            </div>
           </div>
-        </motion.section>
 
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15, duration: 0.7 }}
-        >
-          <Card className="border-border/70 bg-gradient-surface shadow-[0_0_40px_hsl(0_55%_33%_/_0.08)]">
-            <CardHeader className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle className="font-heading text-4xl font-light">
-                    {mode === "login" ? "Welcome back" : "Create your workspace"}
-                  </CardTitle>
-                  <CardDescription className="mt-2 max-w-sm text-sm leading-6">
-                    {mode === "login"
-                      ? "Sign in to your PlacePrep workspace and resume where your system left off."
-                      : "Create your PlacePrep identity and begin with a live workspace."}
-                  </CardDescription>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 rounded-[1.35rem] border border-border/70 bg-background/40 p-1">
-                <button
-                  type="button"
-                  onClick={() => setMode("login")}
-                  className={`rounded-[1rem] px-4 py-2 text-sm transition ${
-                    mode === "login"
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Sign in
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode("register")}
-                  className={`rounded-[1rem] px-4 py-2 text-sm transition ${
-                    mode === "register"
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Register
-                </button>
-              </div>
-            </CardHeader>
-
-            <CardContent>
+          {/* Form Area */}
+          <div className="mt-6">
+            <AnimatePresence mode="wait">
               {mode === "login" ? (
-                <form className="space-y-4" onSubmit={handleLogin}>
-                  <label className="block space-y-2">
-                    <span className="text-xs uppercase tracking-[0.25em] text-muted-foreground">
-                      Username or email
-                    </span>
-                    <Input
-                      value={loginForm.identifier}
-                      onChange={(event) =>
-                        setLoginForm((current) => ({ ...current, identifier: event.target.value }))
-                      }
-                      placeholder="demo or you@example.com"
-                      required
-                    />
-                  </label>
-
-                  <label className="block space-y-2">
-                    <span className="text-xs uppercase tracking-[0.25em] text-muted-foreground">
-                      Password
-                    </span>
-                    <Input
-                      type="password"
-                      value={loginForm.password}
-                      onChange={(event) =>
-                        setLoginForm((current) => ({ ...current, password: event.target.value }))
-                      }
-                      placeholder="Enter your password"
-                      required
-                    />
-                  </label>
-
-                  <Button
-                    type="submit"
-                    size="lg"
-                    className="w-full justify-center gap-2"
-                    disabled={isSubmitting}
-                  >
-                    <Lock className="h-4 w-4" />
-                    {isSubmitting ? "Signing in..." : "Sign in"}
-                  </Button>
-                </form>
-              ) : (
-                <form className="space-y-4" onSubmit={handleRegister}>
-                  <label className="block space-y-2">
-                    <span className="text-xs uppercase tracking-[0.25em] text-muted-foreground">
-                      Invite code <span className="text-muted-foreground/70">(optional)</span>
-                    </span>
-                    <Input
-                      value={registerForm.inviteCode}
-                      onChange={(event) =>
-                        setRegisterForm((current) => ({ ...current, inviteCode: event.target.value }))
-                      }
-                      placeholder="Leave blank for a free account"
-                    />
-                  </label>
-
-                  <div className="rounded-[1.15rem] border border-border/70 bg-background/45 px-4 py-3 text-sm">
-                    {invitePreviewQuery.isFetching ? (
-                      <p className="text-muted-foreground">Validating invite access...</p>
-                    ) : invitePreviewQuery.isError ? (
-                      <p className="text-destructive">Invite validation failed. Retry or check the code.</p>
-                    ) : inviteCodeValue && invitePreview ? (
-                      <div className="space-y-1">
-                        <p className={invitePreview.valid ? "text-foreground" : "text-destructive"}>
-                          {invitePreview.message}
-                        </p>
-                        {invitePreview.valid && (
-                          <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
-                            Role: {inviteRoleLabel}
-                            {invitePreview.role === "observer"
-                              ? " / Limited to command chamber, tasks, and mentor."
-                              : ` / Expires: ${new Date(invitePreview.expiresAt || "").toLocaleDateString("en-IN")}`}
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <p className="text-muted-foreground">
-                        Leave this blank for a free workspace. Have a college code? Enter it to unlock your institution's plan.
-                      </p>
-                    )}
+                <motion.form
+                  key="login-form"
+                  initial={{ opacity: 0, x: -10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 10 }}
+                  transition={{ duration: 0.25 }}
+                  onSubmit={handleLogin}
+                  className="space-y-4"
+                >
+                  {/* Username/Email Pill Input */}
+                  <div className="space-y-1.5">
+                    <div className="tactile-cushion-input">
+                      <Mail className="h-4 w-4 shrink-0 text-muted-foreground/70 mr-3" />
+                      <input
+                        type="text"
+                        value={loginForm.identifier}
+                        onChange={(e) =>
+                          setLoginForm((curr) => ({ ...curr, identifier: e.target.value }))
+                        }
+                        placeholder="Username or Email"
+                        className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+                        required
+                      />
+                    </div>
                   </div>
 
-                  <label className="block space-y-2">
-                    <span className="text-xs uppercase tracking-[0.25em] text-muted-foreground">
-                      Full name
-                    </span>
-                    <Input
+                  {/* Password Pill Input */}
+                  <div className="space-y-1.5">
+                    <div className="tactile-cushion-input">
+                      <Lock className="h-4 w-4 shrink-0 text-muted-foreground/70 mr-3" />
+                      <input
+                        type={showLoginPassword ? "text" : "password"}
+                        value={loginForm.password}
+                        onChange={(e) =>
+                          setLoginForm((curr) => ({ ...curr, password: e.target.value }))
+                        }
+                        placeholder="Password"
+                        className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowLoginPassword((p) => !p)}
+                        className="text-muted-foreground/60 hover:text-foreground transition p-1"
+                        aria-label={showLoginPassword ? "Hide password" : "Show password"}
+                      >
+                        {showLoginPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Remember Me & Demo Shortcuts */}
+                  <div className="flex items-center justify-between text-xs pt-1 px-1 text-muted-foreground">
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={rememberMe}
+                        onChange={(e) => setRememberMe(e.target.checked)}
+                        className="rounded border-border/80 bg-background/80 text-primary accent-primary h-3.5 w-3.5"
+                      />
+                      <span>Remember Me</span>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => onEnterDemo("user")}
+                      className="text-primary/90 hover:text-primary transition font-medium"
+                    >
+                      Instant Demo Mode
+                    </button>
+                  </div>
+
+                  {/* Primary Bold Pill Action with Circular Badge (Reference B) */}
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="tactile-btn-primary w-full h-12 justify-between px-6 text-sm font-semibold tracking-wide mt-2"
+                  >
+                    <span>{isSubmitting ? "Signing in..." : "Login to Workspace"}</span>
+                    <div className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]">
+                      <ArrowRight className="h-4 w-4 text-white" />
+                    </div>
+                  </button>
+                </motion.form>
+              ) : (
+                <motion.form
+                  key="register-form"
+                  initial={{ opacity: 0, x: 10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -10 }}
+                  transition={{ duration: 0.25 }}
+                  onSubmit={handleRegister}
+                  className="space-y-3.5"
+                >
+                  {/* Full Name */}
+                  <div className="tactile-cushion-input">
+                    <User className="h-4 w-4 shrink-0 text-muted-foreground/70 mr-3" />
+                    <input
+                      type="text"
                       value={registerForm.name}
-                      onChange={(event) =>
-                        setRegisterForm((current) => ({ ...current, name: event.target.value }))
+                      onChange={(e) =>
+                        setRegisterForm((curr) => ({ ...curr, name: e.target.value }))
                       }
-                      placeholder="Aspirant name"
+                      placeholder="Full Name"
+                      className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
                       required
                     />
-                  </label>
+                  </div>
 
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <label className="block space-y-2">
-                      <span className="text-xs uppercase tracking-[0.25em] text-muted-foreground">
-                        Email
-                      </span>
-                      <Input
+                  {/* Email & Handle Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="tactile-cushion-input">
+                      <Mail className="h-4 w-4 shrink-0 text-muted-foreground/70 mr-2.5" />
+                      <input
                         type="email"
                         value={registerForm.email}
-                        onChange={(event) =>
-                          setRegisterForm((current) => ({ ...current, email: event.target.value }))
+                        onChange={(e) =>
+                          setRegisterForm((curr) => ({ ...curr, email: e.target.value }))
                         }
-                        placeholder="you@example.com"
+                        placeholder="Email Address"
+                        className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
                         required
                       />
-                    </label>
-
-                    <label className="block space-y-2">
-                      <span className="text-xs uppercase tracking-[0.25em] text-muted-foreground">
-                        Username
-                      </span>
-                      <Input
+                    </div>
+                    <div className="tactile-cushion-input">
+                      <span className="text-muted-foreground/70 mr-2 text-xs font-mono">@</span>
+                      <input
+                        type="text"
                         value={registerForm.username}
-                        onChange={(event) =>
-                          setRegisterForm((current) => ({ ...current, username: event.target.value }))
+                        onChange={(e) =>
+                          setRegisterForm((curr) => ({ ...curr, username: e.target.value }))
                         }
-                        placeholder="your-handle"
+                        placeholder="handle"
+                        className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
                         minLength={3}
                         maxLength={60}
-                        pattern="^[a-zA-Z0-9._-]{3,60}$"
-                        title="Use 3 to 60 letters, numbers, dot, underscore, or hyphen."
                       />
-                      <p className="text-xs text-muted-foreground">
-                        3 to 60 characters. Letters, numbers, dot, underscore, or hyphen only.
-                      </p>
-                    </label>
-
-                    <label className="block space-y-2">
-                      <span className="text-xs uppercase tracking-[0.25em] text-muted-foreground">
-                        Password
-                      </span>
-                      <Input
-                        type="password"
-                        value={registerForm.password}
-                        onChange={(event) =>
-                          setRegisterForm((current) => ({ ...current, password: event.target.value }))
-                        }
-                        placeholder="Minimum 8 characters"
-                        required
-                      />
-                    </label>
+                    </div>
                   </div>
 
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <label className="block space-y-2">
-                      <span className="text-xs uppercase tracking-[0.25em] text-muted-foreground">
-                        Target role
-                      </span>
-                      <Input
-                        value={registerForm.targetRole}
-                        onChange={(event) =>
-                          setRegisterForm((current) => ({ ...current, targetRole: event.target.value }))
-                        }
-                        placeholder="Backend Engineer"
-                      />
-                    </label>
+                  {/* Password */}
+                  <div className="tactile-cushion-input">
+                    <Lock className="h-4 w-4 shrink-0 text-muted-foreground/70 mr-3" />
+                    <input
+                      type={showRegisterPassword ? "text" : "password"}
+                      value={registerForm.password}
+                      onChange={(e) =>
+                        setRegisterForm((curr) => ({ ...curr, password: e.target.value }))
+                      }
+                      placeholder="Password (min 8 characters)"
+                      className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegisterPassword((p) => !p)}
+                      className="text-muted-foreground/60 hover:text-foreground transition p-1"
+                      aria-label={showRegisterPassword ? "Hide password" : "Show password"}
+                    >
+                      {showRegisterPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
 
-                    <label className="block space-y-2">
-                      <span className="text-xs uppercase tracking-[0.25em] text-muted-foreground">
-                        Placement date
-                      </span>
-                      <Input
+                  {/* Target Role & Date */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="tactile-cushion-input">
+                      <input
+                        type="text"
+                        value={registerForm.targetRole}
+                        onChange={(e) =>
+                          setRegisterForm((curr) => ({ ...curr, targetRole: e.target.value }))
+                        }
+                        placeholder="Target Role (e.g. SDE-1)"
+                        className="w-full bg-transparent text-xs sm:text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+                      />
+                    </div>
+                    <div className="tactile-cushion-input">
+                      <input
                         type="date"
                         value={registerForm.placementDate}
-                        onChange={(event) =>
-                          setRegisterForm((current) => ({ ...current, placementDate: event.target.value }))
+                        onChange={(e) =>
+                          setRegisterForm((curr) => ({ ...curr, placementDate: e.target.value }))
                         }
+                        className="w-full bg-transparent text-xs sm:text-sm text-foreground focus:outline-none"
                       />
-                    </label>
+                    </div>
                   </div>
 
-                  <label className="block space-y-2">
-                    <span className="text-xs uppercase tracking-[0.25em] text-muted-foreground">
-                      Weak areas
-                    </span>
-                    <Input
-                      value={registerForm.weakAreas}
-                      onChange={(event) =>
-                        setRegisterForm((current) => ({ ...current, weakAreas: event.target.value }))
+                  {/* Optional Invite code */}
+                  <div className="tactile-cushion-input">
+                    <KeyRound className="h-4 w-4 shrink-0 text-muted-foreground/70 mr-3" />
+                    <input
+                      type="text"
+                      value={registerForm.inviteCode}
+                      onChange={(e) =>
+                        setRegisterForm((curr) => ({ ...curr, inviteCode: e.target.value }))
                       }
-                      placeholder="Dynamic Programming, DBMS, OS"
+                      placeholder="College / Invite code (optional)"
+                      className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
                     />
-                  </label>
+                  </div>
 
-                  <Button
+                  {invitePreview && (
+                    <div className="rounded-xl border border-border/70 bg-black/40 p-3 text-xs text-muted-foreground">
+                      <p className={invitePreview.valid ? "text-foreground font-medium" : "text-destructive"}>
+                        {invitePreview.message}
+                      </p>
+                      {invitePreview.valid && (
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                          Role: {inviteRoleLabel}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Register Action */}
+                  <button
                     type="submit"
-                    size="lg"
-                    className="w-full justify-center gap-2"
                     disabled={registerDisabled}
+                    className="tactile-btn-primary w-full h-12 justify-between px-6 text-sm font-semibold tracking-wide mt-2"
                   >
-                    <UserPlus className="h-4 w-4" />
-                    {isSubmitting ? "Creating account..." : "Create account"}
-                  </Button>
-                </form>
+                    <span>{isSubmitting ? "Deploying..." : "Create Account"}</span>
+                    <div className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]">
+                      <ArrowRight className="h-4 w-4 text-white" />
+                    </div>
+                  </button>
+                </motion.form>
               )}
+            </AnimatePresence>
+          </div>
 
-              <div className="relative my-3.5">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-border/70" />
-                </div>
-                <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-card px-2 text-muted-foreground text-[10px] tracking-[0.2em]">
-                    or continue with
-                  </span>
-                </div>
-              </div>
+          {/* Reference B: Divider (OR CONTINUE WITH) */}
+          <div className="relative my-6">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-border/70" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-[#0b0c12] px-3 text-[10px] font-semibold tracking-[0.25em] text-muted-foreground">
+                or continue with
+              </span>
+            </div>
+          </div>
 
-              <div className="flex justify-center w-full">
-                <div
-                  id="google-signin-btn-container"
-                  className={`flex justify-center w-full ${isGoogleRendered ? "block" : "hidden"}`}
-                />
-                {!isGoogleRendered && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="w-full justify-center gap-2 border-border/80 bg-background/60 hover:bg-background/90"
-                    onClick={handleGoogleButtonClick}
-                    disabled={isSubmitting}
-                  >
-                    <GoogleIcon className="h-4 w-4" />
-                    Continue with Google
-                  </Button>
-                )}
-              </div>
+          {/* Secondary Auth Methods (Reference B: Rounded tactile buttons) */}
+          <div className="flex flex-col gap-3">
+            <div className="flex w-full justify-center">
+              <div
+                id="google-signin-btn-container"
+                className={`flex w-full justify-center ${isGoogleRendered ? "block" : "hidden"}`}
+              />
+              {!isGoogleRendered && (
+                <button
+                  type="button"
+                  onClick={handleGoogleButtonClick}
+                  disabled={isSubmitting}
+                  className="tactile-btn-secondary w-full h-11 text-xs gap-2.5 font-medium"
+                >
+                  <GoogleIcon className="h-4 w-4" />
+                  <span>Google Account</span>
+                </button>
+              )}
+            </div>
 
-              <div className="mt-6 rounded-[1.35rem] border border-border/70 bg-background/40 p-4 text-sm text-muted-foreground">
-                <div className="mb-2 flex items-center gap-2 text-foreground/80">
-                  <KeyRound className="h-4 w-4 text-primary" />
-                  Private session
-                </div>
-                <p>
-                  PlacePrep keeps your authenticated session active so your command center is ready
-                  when you return.
-                </p>
-                <div className="mt-4 flex flex-wrap gap-3">
-                  <Button type="button" variant="outline" className="gap-2 border-border/80 bg-background/60" onClick={() => onEnterDemo("user")}>
-                    <UserRound className="h-4 w-4" />
-                    User demo
-                  </Button>
-                  <Button type="button" variant="outline" className="gap-2 border-border/80 bg-background/60" onClick={() => onEnterDemo("admin")}>
-                    <ShieldCheck className="h-4 w-4" />
-                    Admin demo
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </motion.div>
-      </div>
+            {/* Quick Demo Buttons */}
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => onEnterDemo("user")}
+                className="tactile-btn-secondary h-10 text-xs gap-1.5"
+              >
+                <UserRound className="h-3.5 w-3.5 text-primary" />
+                <span>Student Demo</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onEnterDemo("admin")}
+                className="tactile-btn-secondary h-10 text-xs gap-1.5"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+                <span>Admin Demo</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Footer Metadata (Reference B) */}
+          <div className="mt-8 pt-4 border-t border-border/40 text-center">
+            <p className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground font-mono">
+              CALIBRATE • EXECUTE • PLACE • GROW TOGETHER
+            </p>
+          </div>
+        </div>
+      </motion.div>
     </div>
   );
 }

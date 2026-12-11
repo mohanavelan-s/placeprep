@@ -24,6 +24,7 @@ import java.net.URL;
 import java.net.URLConnection;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -80,9 +81,14 @@ public class ApkController {
                     .body(Map.of("success", false, "message", "APK file URL not found"));
         }
 
-        // Local storage file
-        if (fileUrl.startsWith("/uploads/") || "local".equalsIgnoreCase(apk.getStorageProvider())) {
-            Path path = storageService.resolveLocalPath(fileUrl);
+        // Local / private storage file (supports both Spring Boot /uploads/ and legacy private://apk/ records)
+        boolean isLocalStorage = fileUrl.startsWith("/uploads/")
+                || fileUrl.startsWith("private://")
+                || "local".equalsIgnoreCase(apk.getStorageProvider())
+                || "local_private".equalsIgnoreCase(apk.getStorageProvider());
+
+        if (isLocalStorage) {
+            Path path = resolveExistingApkPath(apk, fileUrl);
             if (path != null && Files.exists(path)) {
                 try {
                     Resource resource = new UrlResource(path.toUri());
@@ -95,6 +101,11 @@ public class ApkController {
                     logger.error("[ApkController] Failed to serve local APK file: {}", e.getMessage(), e);
                 }
             }
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of(
+                            "success", false,
+                            "message", "APK binary is not available on this server. Please publish a new Android build."
+                    ));
         }
 
         // Remote URL (Cloudinary or other HTTP/HTTPS)
@@ -121,7 +132,37 @@ public class ApkController {
             }
         }
 
-        return new RedirectView(fileUrl);
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Map.of("success", false, "message", "Unsupported APK storage location."));
+    }
+
+    private Path resolveExistingApkPath(ApkVersion apk, String fileUrl) {
+        if (fileUrl.startsWith("/uploads/") || "local".equalsIgnoreCase(apk.getStorageProvider())) {
+            Path resolved = storageService.resolveLocalPath(fileUrl);
+            if (resolved != null && Files.exists(resolved)) {
+                return resolved;
+            }
+        }
+
+        String candidateName = null;
+        if (fileUrl.startsWith("private://apk/")) {
+            candidateName = fileUrl.substring("private://apk/".length());
+        } else if (apk.getMetadata() != null && apk.getMetadata().get("relativePath") != null) {
+            candidateName = String.valueOf(apk.getMetadata().get("relativePath"));
+        }
+
+        if (candidateName != null && !candidateName.isBlank()) {
+            String sanitized = Paths.get(candidateName).getFileName().toString();
+            Path uploadsCandidate = storageService.resolveLocalPath("/uploads/apk/" + sanitized);
+            if (uploadsCandidate != null && Files.exists(uploadsCandidate)) {
+                return uploadsCandidate;
+            }
+            Path privateCandidate = Paths.get("private-uploads", "apk", sanitized).toAbsolutePath();
+            if (Files.exists(privateCandidate)) {
+                return privateCandidate;
+            }
+        }
+        return null;
     }
 
     @PostMapping
