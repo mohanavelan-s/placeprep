@@ -377,8 +377,8 @@ export default function AuthPanel({
                     </div>
                   </div>
 
-                  {/* Remember Me & Demo Shortcuts */}
-                  <div className="flex items-center justify-between text-xs pt-1 px-1 text-muted-foreground">
+                  {/* Remember Me */}
+                  <div className="flex items-center text-xs pt-1 px-1 text-muted-foreground">
                     <label className="flex items-center gap-2 cursor-pointer select-none">
                       <input
                         type="checkbox"
@@ -388,14 +388,6 @@ export default function AuthPanel({
                       />
                       <span>Remember Me</span>
                     </label>
-
-                    <button
-                      type="button"
-                      onClick={() => onEnterDemo("user")}
-                      className="text-primary/90 hover:text-primary transition font-medium"
-                    >
-                      Instant Demo Mode
-                    </button>
                   </div>
 
                   {/* Primary Bold Pill Action with Circular Badge (Reference B) */}

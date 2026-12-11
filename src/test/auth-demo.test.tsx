@@ -88,6 +88,7 @@ describe("Auth & Demo session stability", () => {
 
     expect(screen.getByRole("heading", { name: "Welcome Back" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Login to Workspace/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Instant Demo Mode/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: "Register" }));
     expect(screen.getByRole("heading", { name: "Create Workspace" })).toBeInTheDocument();
