@@ -119,7 +119,7 @@ export default function HeroSystemShowcase() {
                   role="tab"
                   aria-selected={selected}
                   onClick={() => setActiveTab(tab.key)}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  className={`min-h-[34px] rounded-full px-3 py-1.5 text-[11px] font-medium transition-colors ${
                     selected
                       ? "border border-[#FB7185]/45 bg-primary/20 text-[#F3F0EF]"
                       : "border border-transparent text-[#777478] hover:text-[#F3F0EF]"

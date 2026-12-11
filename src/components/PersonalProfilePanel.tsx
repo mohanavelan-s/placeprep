@@ -237,7 +237,7 @@ export default function PersonalProfilePanel({
                   href={item.value}
                   target="_blank"
                   rel="noreferrer"
-                  className="coach-chip inline-flex items-center gap-2 hover:border-primary/30 hover:text-foreground"
+                  className="coach-chip inline-flex min-h-[34px] items-center gap-2 py-1.5 hover:border-primary/30 hover:text-foreground"
                 >
                   <Icon className="h-4 w-4" />
                   {item.label}

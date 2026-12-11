@@ -369,7 +369,7 @@ export default function AuthPanel({
                       <button
                         type="button"
                         onClick={() => setShowLoginPassword((p) => !p)}
-                        className="text-muted-foreground/60 hover:text-foreground transition p-1"
+                        className="-mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground/60 hover:text-foreground transition"
                         aria-label={showLoginPassword ? "Hide password" : "Show password"}
                       >
                         {showLoginPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -473,7 +473,7 @@ export default function AuthPanel({
                     <button
                       type="button"
                       onClick={() => setShowRegisterPassword((p) => !p)}
-                      className="text-muted-foreground/60 hover:text-foreground transition p-1"
+                      className="-mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground/60 hover:text-foreground transition"
                       aria-label={showRegisterPassword ? "Hide password" : "Show password"}
                     >
                       {showRegisterPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

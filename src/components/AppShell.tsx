@@ -249,7 +249,7 @@ export default function AppShell() {
   return (
     <div
       className={`relative min-h-screen bg-background ${
-        runningInsideAndroidApp ? "overflow-x-hidden" : "vignette overflow-hidden"
+        runningInsideAndroidApp ? "overflow-x-clip" : "vignette overflow-x-clip"
       }`}
     >
       <div
@@ -262,7 +262,7 @@ export default function AppShell() {
 
       <div className="relative z-10 flex min-h-screen w-full">
         {!runningInsideAndroidApp && (
-          <aside className="hidden w-[268px] shrink-0 border-r border-sidebar-border/80 md:flex md:flex-col">
+          <aside className="hidden w-[252px] shrink-0 border-r border-sidebar-border/80 lg:flex lg:flex-col xl:w-[268px]">
             <ShellSidebar
               currentPath={location.pathname}
               aiLive={Boolean(aiStatus?.aiEnabled)}
@@ -276,7 +276,7 @@ export default function AppShell() {
 
         {!runningInsideAndroidApp && (
           <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-            <SheetContent side="left" className="w-[290px] border-r border-sidebar-border/80 bg-[hsl(240_13%_5%)] p-0">
+            <SheetContent side="left" className="w-[min(86vw,300px)] border-r border-sidebar-border/80 bg-[hsl(240_13%_5%)] p-0">
               <ShellSidebar
                 currentPath={location.pathname}
                 aiLive={Boolean(aiStatus?.aiEnabled)}
@@ -292,35 +292,35 @@ export default function AppShell() {
 
         <main className="min-w-0 flex-1">
           {!runningInsideAndroidApp && (
-            <header className="sticky top-0 z-20 border-b border-border/60 bg-background/75 backdrop-blur">
-              <div className="flex w-full items-center gap-4 px-4 py-4 md:px-8 xl:px-10">
-                <div className="min-w-0 flex flex-1 items-center gap-3">
+            <header className="sticky top-0 z-20 border-b border-border/60 bg-background/80 backdrop-blur">
+              <div className="mx-auto flex w-full max-w-[1600px] items-center gap-3 px-3.5 py-3 sm:px-6 lg:px-8 xl:px-10">
+                <div className="min-w-0 flex flex-1 items-center gap-2.5 sm:gap-3">
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="h-10 w-10 rounded-full border border-border/80 bg-background/60 md:hidden"
+                    className="h-10 w-10 shrink-0 rounded-full border border-border/80 bg-background/60 lg:hidden"
                     onClick={() => setMobileNavOpen(true)}
                   >
                     <Menu className="h-4 w-4" />
                     <span className="sr-only">Open navigation</span>
                   </Button>
                   <div className="min-w-0">
-                    <p className="text-[11px] uppercase tracking-[0.28em] text-muted-foreground">
+                    <p className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground sm:text-[11px]">
                       PlacePrep
                     </p>
-                    <h1 className="truncate font-heading text-3xl text-foreground md:text-4xl">{meta.title}</h1>
+                    <h1 className="truncate font-heading text-2xl text-foreground sm:text-3xl md:text-4xl">{meta.title}</h1>
                   </div>
                 </div>
 
-                <div className="ml-auto flex shrink-0 items-center gap-2 md:gap-3">
-                  <div className="hidden xl:flex rounded-full border border-border/80 bg-background/70 px-3 py-1.5 text-[11px] uppercase tracking-[0.24em] text-muted-foreground">
+                <div className="ml-auto flex shrink-0 items-center gap-2 md:gap-2.5">
+                  <div className="hidden 2xl:flex rounded-full border border-border/80 bg-background/70 px-3 py-1.5 text-[11px] uppercase tracking-[0.24em] text-muted-foreground">
                     {meta.description}
                   </div>
                   <Button
                     type="button"
                     variant="ghost"
-                    className="hidden rounded-full border border-border/80 bg-background/70 px-3 text-[11px] uppercase tracking-[0.18em] text-muted-foreground md:inline-flex"
+                    className="hidden rounded-full border border-border/80 bg-background/70 px-3 text-[11px] uppercase tracking-[0.18em] text-muted-foreground lg:inline-flex"
                     onClick={() => setHowItWorksOpen(true)}
                   >
                     How it works
@@ -340,7 +340,7 @@ export default function AppShell() {
                     </div>
                   )}
                   {identityLinks.length > 0 && (
-                    <div className="hidden md:block">
+                    <div className="hidden xl:block">
                       <PrepIdentityDock links={identityLinks} />
                     </div>
                   )}
@@ -404,8 +404,8 @@ export default function AppShell() {
           )}
 
           <div
-            className={`w-full min-w-0 ${
-              runningInsideAndroidApp ? "px-3 pb-6 pt-3" : "px-4 pb-10 pt-6 md:px-8 xl:px-10"
+            className={`mx-auto w-full max-w-[1600px] min-w-0 ${
+              runningInsideAndroidApp ? "px-3 pb-6 pt-3" : "px-3.5 pb-10 pt-5 sm:px-6 lg:px-8 xl:px-10"
             }`}
           >
             <RouteErrorBoundary resetKey={location.pathname}>

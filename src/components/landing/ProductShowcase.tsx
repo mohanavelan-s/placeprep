@@ -190,7 +190,7 @@ export default function ProductShowcase() {
                     aria-selected={selected}
                     aria-controls="walkthrough-tabpanel"
                     onClick={() => setActiveStep(step.key)}
-                    className={`rounded-lg px-3.5 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                    className={`min-h-[38px] rounded-lg px-3.5 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                       selected
                         ? "bg-primary text-[#F3F0EF] shadow-[0_4px_16px_rgba(244,63,94,0.28)]"
                         : "text-[#A3A0A2] hover:bg-[#151519] hover:text-[#F3F0EF]"

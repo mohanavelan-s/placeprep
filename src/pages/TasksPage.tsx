@@ -484,8 +484,8 @@ export default function TasksPage() {
           )}
 
           {tasks.map((task: Task) => (
-            <div key={task.id} className="mission-row border-b border-border/60 px-6 py-4">
-              <div className="flex items-center gap-4">
+            <div key={task.id} className="mission-row border-b border-border/60 px-4 py-4 sm:px-6">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
                 <div className="min-w-0 flex-1">
                   <p className="text-base font-medium text-foreground">{task.title}</p>
                   <p className="mt-2 text-sm text-muted-foreground">
@@ -499,47 +499,49 @@ export default function TasksPage() {
                   )}
                 </div>
 
-                {supportsCodingLab(task) && (
+                <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
+                  {supportsCodingLab(task) && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5 border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 font-semibold"
+                      onClick={() => navigate(`/coding-lab/${task.id}`)}
+                    >
+                      <Code2 className="h-4 w-4" />
+                      Lab
+                    </Button>
+                  )}
+
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
-                    className="gap-1.5 border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 font-semibold"
-                    onClick={() => navigate(`/coding-lab/${task.id}`)}
+                    className="gap-2 text-muted-foreground"
+                    onClick={() => toggleExpandedTask(task.id)}
                   >
-                    <Code2 className="h-4 w-4" />
-                    Lab
+                    {expandedTaskIds.includes(task.id) ? localize("Hide details") : localize("Details")}
                   </Button>
-                )}
 
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="gap-2 text-muted-foreground"
-                  onClick={() => toggleExpandedTask(task.id)}
-                >
-                  {expandedTaskIds.includes(task.id) ? localize("Hide details") : localize("Details")}
-                </Button>
+                  <TaskStatusControl
+                    status={task.status}
+                    disabled={updateMutation.isPending && updateMutation.variables?.taskId === task.id}
+                    compact
+                    allowCompletedSelection={allowsManualCompletion(task)}
+                    onChange={(status) => updateMutation.mutate({ taskId: task.id, status })}
+                  />
 
-                <TaskStatusControl
-                  status={task.status}
-                  disabled={updateMutation.isPending && updateMutation.variables?.taskId === task.id}
-                  compact
-                  allowCompletedSelection={allowsManualCompletion(task)}
-                  onChange={(status) => updateMutation.mutate({ taskId: task.id, status })}
-                />
-
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="gap-2 text-muted-foreground hover:text-destructive"
-                  onClick={() => deleteMutation.mutate(task.id)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                  {localize("Delete")}
-                </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="gap-2 text-muted-foreground hover:text-destructive"
+                    onClick={() => deleteMutation.mutate(task.id)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    {localize("Delete")}
+                  </Button>
+                </div>
               </div>
 
               {expandedTaskIds.includes(task.id) && (

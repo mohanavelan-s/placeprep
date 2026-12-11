@@ -1267,14 +1267,14 @@ export default function AdminStudentOversightPanel({
 
               {selectedGroup && (
                 <div className="mt-4 rounded-[1.2rem] border border-border/80 bg-background/45 p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0 flex-1">
                       <p className="text-base text-foreground">{selectedGroup.name}</p>
                       <p className="mt-2 text-sm leading-6 text-muted-foreground">
                         {selectedGroup.description || "No description for this group yet."}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                       <span className="coach-chip border-primary/20 bg-card/60">
                         {selectedGroup.memberCount} members
                       </span>
@@ -1283,7 +1283,7 @@ export default function AdminStudentOversightPanel({
                         variant="outline"
                         size="sm"
                         onClick={() => setGroupToDelete({ id: selectedGroup.id, name: selectedGroup.name })}
-                        className="h-8 border-destructive/40 text-xs text-destructive hover:bg-destructive/10"
+                        className="h-9 border-destructive/40 text-xs text-destructive hover:bg-destructive/10"
                       >
                         <Trash2 className="mr-1 h-3 w-3" />
                         Delete Group

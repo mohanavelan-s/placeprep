@@ -126,8 +126,8 @@ export default function DashboardPowerPocket({
               style={{ background: "linear-gradient(90deg, hsl(0 55% 33% / 0.04), transparent)" }}
             />
 
-            <div className="relative flex items-center justify-between gap-6">
-              <div>
+            <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 flex-1">
                 <p className="text-base font-medium tracking-wide text-foreground">
                   Power Pocket is ready.
                 </p>
@@ -138,7 +138,7 @@ export default function DashboardPowerPocket({
                   {quickMission.ref} / {quickMission.estimatedTime}
                 </p>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3 sm:shrink-0">
                 <button
                   onClick={activate}
                   disabled={isPending}

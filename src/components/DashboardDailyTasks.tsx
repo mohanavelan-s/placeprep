@@ -120,70 +120,72 @@ export default function DashboardDailyTasks({
           return (
             <div
               key={mission.id}
-              className={`group flex items-center gap-3.5 border-l-2 p-4 transition-colors hover:bg-muted/15 sm:gap-4 md:px-6 ${
+              className={`group flex flex-col gap-3 border-l-2 p-4 transition-colors hover:bg-muted/15 sm:flex-row sm:items-center sm:justify-between sm:gap-4 md:px-6 ${
                 categoryAccent[mission.category] || "border-l-transparent"
               } ${isDone ? "opacity-60 bg-muted/5" : ""} ${
                 isActive ? "bg-primary/[0.04]" : ""
               }`}
             >
-              <div
-                className={`h-2 w-2 shrink-0 rounded-full ${
-                  isDone
-                    ? "bg-muted-foreground/30"
-                    : isActive
-                      ? "bg-primary animate-pulse"
-                      : "bg-muted-foreground/50"
-                }`}
-              />
+              <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
+                <div
+                  className={`mt-1.5 h-2 w-2 shrink-0 rounded-full sm:mt-0 ${
+                    isDone
+                      ? "bg-muted-foreground/30"
+                      : isActive
+                        ? "bg-primary animate-pulse"
+                        : "bg-muted-foreground/50"
+                  }`}
+                />
 
-              <div className="min-w-0 flex-1">
-                <div className="flex items-start justify-between gap-2">
-                  <p
-                    className={`text-sm font-medium leading-snug transition-all ${
-                      isDone
-                        ? "line-through text-muted-foreground"
-                        : "text-foreground group-hover:text-foreground/95"
-                    }`}
-                  >
-                    {mission.title}
-                  </p>
-
-                  {mission.referenceUrl && (
-                    <a
-                      href={mission.referenceUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(event) => event.stopPropagation()}
-                      className="inline-flex shrink-0 items-center gap-0.5 text-xs text-primary/80 hover:text-primary transition"
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <p
+                      className={`text-sm font-medium leading-snug transition-all ${
+                        isDone
+                          ? "line-through text-muted-foreground"
+                          : "text-foreground group-hover:text-foreground/95"
+                      }`}
                     >
-                      <span>{t("Open")}</span>
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </a>
+                      {mission.title}
+                    </p>
+
+                    {mission.referenceUrl && (
+                      <a
+                        href={mission.referenceUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(event) => event.stopPropagation()}
+                        className="inline-flex shrink-0 items-center gap-0.5 text-xs text-primary/80 hover:text-primary transition"
+                      >
+                        <span>{t("Open")}</span>
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                    <span>{mission.category}</span>
+                    <span>•</span>
+                    <span>{formatHoursFromMinutes(mission.estimatedMinutes)}</span>
+                    <span>•</span>
+                    <span>{formatDifficulty(mission.difficulty, t)}</span>
+                    {mission.referenceLabel && (
+                      <>
+                        <span>•</span>
+                        <span className="truncate max-w-[140px]">{mission.referenceLabel}</span>
+                      </>
+                    )}
+                  </div>
+
+                  {getTaskVerificationHint(mission) && (
+                    <p className="mt-1 text-[11px] text-muted-foreground/75">
+                      {getTaskVerificationHint(mission)}
+                    </p>
                   )}
                 </div>
-
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                  <span>{mission.category}</span>
-                  <span>•</span>
-                  <span>{formatHoursFromMinutes(mission.estimatedMinutes)}</span>
-                  <span>•</span>
-                  <span>{formatDifficulty(mission.difficulty, t)}</span>
-                  {mission.referenceLabel && (
-                    <>
-                      <span>•</span>
-                      <span className="truncate max-w-[140px]">{mission.referenceLabel}</span>
-                    </>
-                  )}
-                </div>
-
-                {getTaskVerificationHint(mission) && (
-                  <p className="mt-1 text-[11px] text-muted-foreground/75">
-                    {getTaskVerificationHint(mission)}
-                  </p>
-                )}
               </div>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex max-w-full flex-wrap items-center gap-2 pl-5 sm:shrink-0 sm:pl-0">
                 {isActive && (
                   <span className="hidden sm:inline-flex rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
                     {t("Active")}

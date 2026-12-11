@@ -231,15 +231,15 @@ export default function AiMentorPage() {
 
   return (
     <div className="grid gap-6">
-      <section className="surface-panel-strong p-6 md:p-7">
+      <section className="surface-panel-strong p-4 sm:p-6 md:p-7">
         <p className="section-label">Nocturne Mentor</p>
-        <h2 className="mt-2 font-heading text-4xl text-foreground md:text-5xl">
+        <h2 className="mt-2 font-heading text-3xl text-foreground sm:text-4xl lg:text-5xl">
           Strict guidance. No fluff. No spoon-feeding.
         </h2>
       </section>
 
       <section className="surface-panel overflow-hidden">
-        <div className="border-b border-border/70 px-6 py-5">
+        <div className="border-b border-border/70 px-4 py-4 sm:px-6 sm:py-5">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
               <p className="section-label">Chat</p>
@@ -257,7 +257,7 @@ export default function AiMentorPage() {
           </div>
         </div>
 
-        <div className="max-h-[520px] overflow-y-auto px-6 py-5">
+        <div className="max-h-[520px] overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           {historyQuery.isError && (
             <SoftSyncNotice
               title="Saved mentor history is temporarily unavailable."
@@ -294,7 +294,7 @@ export default function AiMentorPage() {
           </div>
         </div>
 
-        <div className="border-t border-border/70 px-6 py-5">
+        <div className="border-t border-border/70 px-4 py-4 sm:px-6 sm:py-5">
           <Textarea
             value={message}
             onChange={(event) => setMessage(event.target.value)}
