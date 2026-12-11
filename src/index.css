@@ -372,20 +372,23 @@
     letter-spacing: 0.02em;
     padding: 0.65rem 1.4rem;
     cursor: pointer;
-    transition: all 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition: background 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
   }
-  .tactile-btn-primary:hover {
+  .tactile-btn-primary:hover:not(:disabled) {
     background: linear-gradient(180deg, hsl(356 75% 56%) 0%, hsl(356 75% 46%) 100%);
     box-shadow:
       0 6px 22px -2px hsl(356 75% 45% / 0.55),
       inset 0 1px 0 rgba(255, 255, 255, 0.35);
-    transform: translateY(-1px);
   }
-  .tactile-btn-primary:active {
-    transform: scale(0.97) translateY(0);
+  .tactile-btn-primary:active:not(:disabled) {
+    transform: scale(0.98);
     box-shadow:
       0 2px 6px hsl(356 75% 45% / 0.3),
       inset 0 1px 2px rgba(0, 0, 0, 0.4);
+  }
+  .tactile-btn-primary:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
   }
 
   /* Tactile Pill Secondary Button (Reference B & C) */
@@ -405,16 +408,19 @@
     font-size: 0.875rem;
     padding: 0.65rem 1.25rem;
     cursor: pointer;
-    transition: all 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition: background 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
   }
-  .tactile-btn-secondary:hover {
+  .tactile-btn-secondary:hover:not(:disabled) {
     background: linear-gradient(180deg, hsl(240 10% 15%) 0%, hsl(240 10% 10%) 100%);
     border-color: hsl(240 8% 30%);
     color: #ffffff;
-    transform: translateY(-1px);
   }
-  .tactile-btn-secondary:active {
-    transform: scale(0.97);
+  .tactile-btn-secondary:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  .tactile-btn-secondary:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
   }
 
   /* Tactile Capsule Segmented Tray (Reference A: Jour / Semaine / Mois & Reference C) */
@@ -471,11 +477,11 @@
     background: linear-gradient(180deg, hsl(240 13% 5%) 0%, hsl(240 13% 6.5%) 100%);
     border: 1px solid hsl(240 8% 18%);
     border-radius: 9999px;
-    padding: 0.75rem 1.15rem;
+    padding: 0.65rem 1.05rem;
     box-shadow:
       inset 0 2px 4px rgba(0, 0, 0, 0.6),
       0 1px 0 rgba(255, 255, 255, 0.03);
-    transition: all 200ms ease;
+    transition: border-color 180ms ease, box-shadow 180ms ease;
   }
   .tactile-cushion-input:focus-within {
     border-color: hsl(356 75% 50% / 0.8);

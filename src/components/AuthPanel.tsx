@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
@@ -123,6 +123,8 @@ export default function AuthPanel({
     "142236988060-7stjhr2uo0nj92h94b5bds92t2qlqakp.apps.googleusercontent.com";
 
   const [isGoogleRendered, setIsGoogleRendered] = useState(false);
+  const googleLoginCallbackRef = useRef(onLoginWithGoogle);
+  googleLoginCallbackRef.current = onLoginWithGoogle;
 
   useEffect(() => {
     let mounted = true;
@@ -132,29 +134,33 @@ export default function AuthPanel({
     const initGsi = () => {
       // @ts-expect-error Google GSI global
       if (window.google?.accounts?.id && mounted) {
-        // @ts-expect-error Google GSI global
-        window.google.accounts.id.initialize({
-          client_id: googleClientId,
-          callback: async (response: { credential?: string }) => {
-            if (response.credential && onLoginWithGoogle) {
-              setIsSubmitting(true);
-              try {
-                await onLoginWithGoogle(response.credential);
-                toast.success("Signed in with Google.");
-              } catch (error) {
-                toast.error(getErrorTitle(error, "Google sign-in failed."), {
-                  description: getErrorDetail(error),
-                });
-              } finally {
-                if (mounted) setIsSubmitting(false);
+        const gsiWindow = window as Window & { __placeprepGsiClientId?: string };
+        if (gsiWindow.__placeprepGsiClientId !== googleClientId) {
+          // @ts-expect-error Google GSI global
+          window.google.accounts.id.initialize({
+            client_id: googleClientId,
+            callback: async (response: { credential?: string }) => {
+              const handler = googleLoginCallbackRef.current;
+              if (response.credential && handler) {
+                setIsSubmitting(true);
+                try {
+                  await handler(response.credential);
+                  toast.success("Signed in with Google.");
+                } catch (error) {
+                  toast.error(getErrorTitle(error, "Google sign-in failed."), {
+                    description: getErrorDetail(error),
+                  });
+                } finally {
+                  if (mounted) setIsSubmitting(false);
+                }
               }
-            }
-          },
-        });
+            },
+          });
+          gsiWindow.__placeprepGsiClientId = googleClientId;
+        }
 
         const container = document.getElementById("google-signin-btn-container");
-        if (container && mounted) {
-          container.innerHTML = "";
+        if (container && mounted && !container.hasChildNodes()) {
           // @ts-expect-error Google GSI global
           window.google.accounts.id.renderButton(container, {
             theme: "filled_black",
@@ -163,6 +169,8 @@ export default function AuthPanel({
             text: "signin_with",
             width: 320,
           });
+          setIsGoogleRendered(true);
+        } else if (container?.hasChildNodes()) {
           setIsGoogleRendered(true);
         }
       }
@@ -183,7 +191,7 @@ export default function AuthPanel({
     return () => {
       mounted = false;
     };
-  }, [googleClientId, onLoginWithGoogle]);
+  }, [googleClientId]);
 
   const handleGoogleButtonClick = () => {
     // @ts-expect-error Google GSI global
@@ -258,25 +266,25 @@ export default function AuthPanel({
     Boolean(inviteCodeValue && invitePreviewQuery.isFetched && !inviteIsValid);
 
   return (
-    <div className="relative min-h-screen w-full flex items-center justify-center p-4 sm:p-6 md:p-10 bg-[#080809] overflow-hidden">
+    <div className="relative min-h-screen w-full flex items-center justify-center px-4 pb-10 pt-24 sm:px-6 md:px-10 bg-[#080809] overflow-x-hidden">
       {/* Shared animated crimson horizon arc matching Welcome page */}
       <CrimsonHorizonGlow variant="auth" />
 
       {/* Main Reference B Art-Directed Card */}
       <motion.div
-        initial={{ opacity: 0, y: 16, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
         className="relative z-10 w-full max-w-md"
       >
-        <div className="tactile-card-editorial p-6 sm:p-8 md:p-10">
-          {/* Centered PlacePrep Emblem (Reference B: 3D Emblem in Cushion) */}
+        <div className="tactile-card-editorial p-6 sm:p-8">
+          {/* Centered PlacePrep Emblem */}
           <div className="flex flex-col items-center text-center">
-            <div className="relative mb-5 flex h-20 w-20 items-center justify-center rounded-[1.75rem] border border-white/10 bg-gradient-to-b from-white/[0.06] to-transparent p-1 shadow-[0_12px_30px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.2)]">
-              <div className="flex h-full w-full items-center justify-center rounded-[1.5rem] bg-gradient-to-b from-card to-background shadow-[inset_0_2px_4px_rgba(0,0,0,0.6)]">
-                <PlacePrepLogo compact className="h-10 w-10 text-primary drop-shadow-[0_2px_8px_hsl(var(--primary)/0.6)]" />
+            <div className="relative mb-4 flex h-16 w-16 items-center justify-center rounded-[1.5rem] border border-white/10 bg-gradient-to-b from-white/[0.06] to-transparent p-1 shadow-[0_12px_30px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.2)]">
+              <div className="flex h-full w-full items-center justify-center rounded-[1.25rem] bg-gradient-to-b from-card to-background shadow-[inset_0_2px_4px_rgba(0,0,0,0.6)]">
+                <PlacePrepLogo compact className="h-9 w-9 text-primary drop-shadow-[0_2px_8px_hsl(var(--primary)/0.6)]" />
               </div>
-              <div className="absolute -inset-0.5 rounded-[1.85rem] border border-primary/20 pointer-events-none" />
+              <div className="absolute -inset-0.5 rounded-[1.6rem] border border-primary/20 pointer-events-none" />
             </div>
 
             {/* Confident Welcome Typography */}
@@ -288,11 +296,13 @@ export default function AuthPanel({
             </p>
           </div>
 
-          {/* Mode Switcher Segmented Capsule (Reference A & C) */}
-          <div className="mt-6 flex justify-center">
-            <div className="tactile-capsule-tray w-full max-w-xs justify-center">
+          {/* Mode Switcher Segmented Capsule */}
+          <div className="mt-5 flex justify-center">
+            <div className="tactile-capsule-tray w-full max-w-xs justify-center" role="tablist" aria-label="Authentication mode">
               <button
                 type="button"
+                role="tab"
+                aria-selected={mode === "login"}
                 onClick={() => setMode("login")}
                 className={`tactile-capsule-item flex-1 text-center py-2 ${
                   mode === "login" ? "tactile-capsule-item-active text-foreground font-semibold" : ""
@@ -302,6 +312,8 @@ export default function AuthPanel({
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={mode === "register"}
                 onClick={() => setMode("register")}
                 className={`tactile-capsule-item flex-1 text-center py-2 ${
                   mode === "register" ? "tactile-capsule-item-active text-foreground font-semibold" : ""
@@ -312,19 +324,17 @@ export default function AuthPanel({
             </div>
           </div>
 
-          {/* Form Area */}
-          <div className="mt-6">
-            <AnimatePresence mode="wait">
-              {mode === "login" ? (
-                <motion.form
-                  key="login-form"
-                  initial={{ opacity: 0, x: -10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: 10 }}
-                  transition={{ duration: 0.25 }}
-                  onSubmit={handleLogin}
-                  className="space-y-4"
-                >
+          {/* Form Area — immediate synchronized fade without exit-delay flicker */}
+          <div className="mt-5">
+            {mode === "login" ? (
+              <motion.form
+                key="login-form"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.16, ease: "easeOut" }}
+                onSubmit={handleLogin}
+                className="space-y-3.5"
+              >
                   {/* Username/Email Pill Input */}
                   <div className="space-y-1.5">
                     <div className="tactile-cushion-input">
@@ -403,12 +413,11 @@ export default function AuthPanel({
               ) : (
                 <motion.form
                   key="register-form"
-                  initial={{ opacity: 0, x: 10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -10 }}
-                  transition={{ duration: 0.25 }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.16, ease: "easeOut" }}
                   onSubmit={handleRegister}
-                  className="space-y-3.5"
+                  className="space-y-3"
                 >
                   {/* Full Name */}
                   <div className="tactile-cushion-input">
@@ -544,27 +553,23 @@ export default function AuthPanel({
                   </button>
                 </motion.form>
               )}
-            </AnimatePresence>
           </div>
 
-          {/* Reference B: Divider (OR CONTINUE WITH) */}
-          <div className="relative my-6">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-border/70" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-[#0b0c12] px-3 text-[10px] font-semibold tracking-[0.25em] text-muted-foreground">
-                or continue with
-              </span>
-            </div>
+          {/* Divider */}
+          <div className="my-5 flex items-center gap-3">
+            <div className="h-px flex-1 bg-white/[0.08]" />
+            <span className="text-[10px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
+              or continue with
+            </span>
+            <div className="h-px flex-1 bg-white/[0.08]" />
           </div>
 
-          {/* Secondary Auth Methods (Reference B: Rounded tactile buttons) */}
-          <div className="flex flex-col gap-3">
-            <div className="flex w-full justify-center">
+          {/* Secondary Auth Methods */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex min-h-[44px] w-full items-center justify-center">
               <div
                 id="google-signin-btn-container"
-                className={`flex w-full justify-center ${isGoogleRendered ? "block" : "hidden"}`}
+                className={isGoogleRendered ? "flex w-full justify-center" : "hidden"}
               />
               {!isGoogleRendered && (
                 <button
@@ -580,28 +585,30 @@ export default function AuthPanel({
             </div>
 
             {/* Quick Demo Buttons */}
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <div className="grid grid-cols-2 gap-2.5 pt-0.5">
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => onEnterDemo("user")}
-                className="tactile-btn-secondary h-10 text-xs gap-1.5"
+                className="tactile-btn-secondary h-10 whitespace-nowrap !px-3 text-xs gap-1.5"
               >
-                <UserRound className="h-3.5 w-3.5 text-primary" />
+                <UserRound className="h-3.5 w-3.5 shrink-0 text-primary" />
                 <span>Student Demo</span>
               </button>
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => onEnterDemo("admin")}
-                className="tactile-btn-secondary h-10 text-xs gap-1.5"
+                className="tactile-btn-secondary h-10 whitespace-nowrap !px-3 text-xs gap-1.5"
               >
-                <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-primary" />
                 <span>Admin Demo</span>
               </button>
             </div>
           </div>
 
-          {/* Footer Metadata (Reference B) */}
-          <div className="mt-8 pt-4 border-t border-border/40 text-center">
+          {/* Footer Metadata */}
+          <div className="mt-6 pt-4 border-t border-border/40 text-center">
             <p className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground font-mono">
               CALIBRATE • EXECUTE • PLACE • GROW TOGETHER
             </p>

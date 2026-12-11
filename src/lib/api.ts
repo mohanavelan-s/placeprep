@@ -1,5 +1,6 @@
 import {
   clearDemoMode,
+  DEMO_SESSION_TOKEN,
   handleDemoRequest,
   isDemoModeEnabled,
 } from "@/lib/demo-mode";
@@ -1265,8 +1266,8 @@ function buildAttemptDetail({
 async function request<T>(path: string, options: RequestOptions = {}) {
   try {
     const token = getStoredToken();
-    const hasRealToken = Boolean(token && token !== "demo-session-token");
-    if (typeof window !== "undefined" && isDemoModeEnabled() && !hasRealToken) {
+    const hasRealToken = Boolean(token && token !== DEMO_SESSION_TOKEN);
+    if (!options.skipAuth && typeof window !== "undefined" && (isDemoModeEnabled() || token === DEMO_SESSION_TOKEN) && !hasRealToken) {
       return await handleDemoRequest<T>(path, options);
     }
 
@@ -1396,7 +1397,9 @@ export function getStoredUser() {
 }
 
 export function persistSession(session: AuthResult) {
-  clearDemoMode();
+  if (session.token !== DEMO_SESSION_TOKEN) {
+    clearDemoMode();
+  }
   window.localStorage.setItem(TOKEN_STORAGE_KEY, session.token);
   window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(session.user));
 }

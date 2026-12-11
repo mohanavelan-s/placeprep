@@ -20,7 +20,7 @@ import {
   type AuthResult,
   type User,
 } from "@/lib/api";
-import { activateDemoMode, isDemoModeEnabled } from "@/lib/demo-mode";
+import { activateDemoMode, DEMO_SESSION_TOKEN, isDemoModeEnabled } from "@/lib/demo-mode";
 
 interface RegisterInput {
   name: string;
@@ -64,6 +64,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!token) {
+      setIsInitializing(false);
+      return;
+    }
+
+    if (token === DEMO_SESSION_TOKEN && isDemoModeEnabled()) {
+      setIsDemoMode(true);
       setIsInitializing(false);
       return;
     }
