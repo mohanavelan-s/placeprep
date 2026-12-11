@@ -1,4 +1,4 @@
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import AuthPanel from "@/components/AuthPanel";
 import PlacePrepLogo from "@/components/PlacePrepLogo";
@@ -21,11 +21,17 @@ interface AuthPageProps {
 
 export default function AuthPage({ onLogin, onLoginWithGoogle, onRegister, onEnterDemo }: AuthPageProps) {
   const location = useLocation();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const requestedMode = searchParams.get("mode");
   const initialInviteCode = searchParams.get("code") || "";
   const initialMode =
     location.pathname === "/invite" || requestedMode === "register" ? "register" : "login";
+
+  const handleEnterDemo = (role: "admin" | "user") => {
+    onEnterDemo(role);
+    navigate("/dashboard");
+  };
 
   return (
     <div className="relative">
@@ -45,7 +51,7 @@ export default function AuthPage({ onLogin, onLoginWithGoogle, onRegister, onEnt
         onLogin={onLogin}
         onLoginWithGoogle={onLoginWithGoogle}
         onRegister={onRegister}
-        onEnterDemo={onEnterDemo}
+        onEnterDemo={handleEnterDemo}
         initialMode={initialMode}
         initialInviteCode={initialInviteCode}
       />

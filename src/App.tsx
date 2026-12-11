@@ -102,7 +102,7 @@ function ProtectedWorkspaceLayout() {
 }
 
 function AppRoutes() {
-  const { isAuthenticated, isInitializing, login, loginWithGoogle, register, enterDemoMode, user } = useAuth();
+  const { isAuthenticated, isInitializing, isDemoMode, login, loginWithGoogle, register, enterDemoMode, user } = useAuth();
 
   if (isInitializing) {
     return <LoadingState />;
@@ -143,10 +143,38 @@ function AppRoutes() {
       <BrowserNotificationBridge />
       <Suspense fallback={<LoadingState />}>
         <Routes>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/" element={isDemoMode ? <LandingPage /> : <Navigate to="/dashboard" replace />} />
           <Route path="/welcome" element={<LandingPage />} />
-          <Route path="/auth" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/invite" element={<Navigate to="/dashboard" replace />} />
+          <Route
+            path="/auth"
+            element={
+              isDemoMode ? (
+                <AuthPage
+                  onLogin={login}
+                  onLoginWithGoogle={loginWithGoogle}
+                  onRegister={register}
+                  onEnterDemo={enterDemoMode}
+                />
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
+            }
+          />
+          <Route
+            path="/invite"
+            element={
+              isDemoMode ? (
+                <AuthPage
+                  onLogin={login}
+                  onLoginWithGoogle={loginWithGoogle}
+                  onRegister={register}
+                  onEnterDemo={enterDemoMode}
+                />
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
+            }
+          />
           <Route path="/billing/confirm" element={<BillingConfirmPage />} />
           <Route element={<ProtectedWorkspaceLayout />}>
             <Route path="/dashboard" element={<DashboardPage />} />

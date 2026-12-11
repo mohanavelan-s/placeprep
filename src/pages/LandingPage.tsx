@@ -13,6 +13,7 @@ import CrimsonHorizonGlow from "@/components/CrimsonHorizonGlow";
 import HowItWorksDialog from "@/components/HowItWorksDialog";
 import PlacePrepLogo from "@/components/PlacePrepLogo";
 import AndroidDownloadSection from "@/components/landing/AndroidDownloadSection";
+import DemoRoleDialog from "@/components/landing/DemoRoleDialog";
 import HeroSystemShowcase from "@/components/landing/HeroSystemShowcase";
 import LandingNavbar from "@/components/landing/LandingNavbar";
 import ProductShowcase from "@/components/landing/ProductShowcase";
@@ -26,13 +27,20 @@ const heroTrustIndicators = [
 ];
 
 export default function LandingPage() {
-  const { isAuthenticated, enterDemoMode } = useAuth();
+  const { isAuthenticated, isDemoMode, enterDemoMode } = useAuth();
   const navigate = useNavigate();
   const [howItWorksOpen, setHowItWorksOpen] = useState(false);
+  const [demoDialogOpen, setDemoDialogOpen] = useState(false);
   const shouldReduceMotion = useReducedMotion();
+  const hasLiveAccountSession = isAuthenticated && !isDemoMode;
 
-  const handleExploreDemo = () => {
-    enterDemoMode("user");
+  const handleOpenDemoPicker = () => {
+    setDemoDialogOpen(true);
+  };
+
+  const handleSelectDemoRole = (role: "user" | "admin") => {
+    setDemoDialogOpen(false);
+    enterDemoMode(role);
     navigate("/dashboard");
   };
 
@@ -60,9 +68,9 @@ export default function LandingPage() {
   return (
     <div className="min-h-screen bg-[#080809] text-[#F3F0EF] selection:bg-primary/30 selection:text-[#F3F0EF]">
       <LandingNavbar
-        isAuthenticated={isAuthenticated}
+        isAuthenticated={hasLiveAccountSession}
         onOpenHowItWorks={() => setHowItWorksOpen(true)}
-        onExploreDemo={handleExploreDemo}
+        onExploreDemo={handleOpenDemoPicker}
       />
 
       <main>
@@ -101,8 +109,8 @@ export default function LandingPage() {
                   size="lg"
                   className="h-11 gap-2 rounded-full bg-gradient-to-b from-[#E11D48] to-[#BE123C] px-7 text-sm font-medium text-[#F3F0EF] shadow-[0_12px_32px_rgba(244,63,94,0.34)] transition-all hover:brightness-110"
                 >
-                  <Link to={isAuthenticated ? "/dashboard" : "/auth?mode=register"}>
-                    <span>{isAuthenticated ? "Open Workspace" : "Get Started Free"}</span>
+                  <Link to={hasLiveAccountSession ? "/dashboard" : "/auth?mode=register"}>
+                    <span>{hasLiveAccountSession ? "Open Workspace" : "Get Started Free"}</span>
                     <ArrowRight className="h-4 w-4" />
                   </Link>
                 </Button>
@@ -111,7 +119,7 @@ export default function LandingPage() {
                   type="button"
                   size="lg"
                   variant="outline"
-                  onClick={handleExploreDemo}
+                  onClick={handleOpenDemoPicker}
                   className="h-11 gap-2.5 rounded-full border-white/[0.14] bg-[#101014]/90 px-6 text-sm font-medium text-[#F3F0EF] hover:border-white/[0.24] hover:bg-[#151519] hover:text-[#F3F0EF]"
                 >
                   <Play className="h-3.5 w-3.5 text-[#FB7185]" />
@@ -181,12 +189,12 @@ export default function LandingPage() {
                     size="lg"
                     className="h-12 gap-2 rounded-full bg-gradient-to-b from-[#E11D48] to-[#BE123C] px-8 text-sm font-medium text-[#F3F0EF] shadow-[0_14px_36px_rgba(244,63,94,0.3)] hover:brightness-110"
                   >
-                    <Link to={isAuthenticated ? "/dashboard" : "/auth?mode=register"}>
-                      <span>{isAuthenticated ? "Go to Dashboard" : "Get Started Free"}</span>
+                    <Link to={hasLiveAccountSession ? "/dashboard" : "/auth?mode=register"}>
+                      <span>{hasLiveAccountSession ? "Go to Dashboard" : "Get Started Free"}</span>
                       <ArrowRight className="h-4 w-4" />
                     </Link>
                   </Button>
-                  {!isAuthenticated && (
+                  {!hasLiveAccountSession && (
                     <Button
                       asChild
                       size="lg"
@@ -254,7 +262,13 @@ export default function LandingPage() {
       <HowItWorksDialog
         open={howItWorksOpen}
         onOpenChange={setHowItWorksOpen}
-        onEnterDemo={handleExploreDemo}
+        onEnterDemo={handleOpenDemoPicker}
+      />
+
+      <DemoRoleDialog
+        open={demoDialogOpen}
+        onOpenChange={setDemoDialogOpen}
+        onSelectRole={handleSelectDemoRole}
       />
     </div>
   );

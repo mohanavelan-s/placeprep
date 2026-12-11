@@ -36,6 +36,7 @@ vi.mock("react-router-dom", async () => {
 vi.mock("@/context/AuthContext", () => ({
   useAuth: () => ({
     isAuthenticated: false,
+    isDemoMode: false,
     enterDemoMode: mockEnterDemoMode,
   }),
 }));
@@ -71,6 +72,8 @@ function renderLandingPage() {
 describe("LandingPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(api.fetchLatestApk).mockReset();
+    vi.mocked(api.downloadApkVersion).mockReset();
   });
 
   it("renders navigation, hero announcement, and evergreen system showcase", async () => {
@@ -99,14 +102,23 @@ describe("LandingPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("enters demo mode and navigates to dashboard when Explore Demo is clicked", async () => {
+  it("opens demo role selector when Explore Demo is clicked and launches chosen role", async () => {
     vi.mocked(api.fetchLatestApk).mockResolvedValueOnce(null);
 
     renderLandingPage();
 
     fireEvent.click(screen.getByRole("button", { name: /Explore Demo/i }));
+    expect(await screen.findByText(/Choose a demo workspace/i)).toBeInTheDocument();
+    expect(mockEnterDemoMode).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /Student Demo/i }));
     expect(mockEnterDemoMode).toHaveBeenCalledWith("user");
     expect(mockNavigate).toHaveBeenCalledWith("/dashboard");
+
+    fireEvent.click(screen.getByRole("button", { name: /Explore Demo/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Admin Demo/i }));
+    expect(mockEnterDemoMode).toHaveBeenCalledWith("admin");
+    expect(mockNavigate).toHaveBeenLastCalledWith("/dashboard");
   });
 
   it("renders active APK release metadata and triggers download", async () => {
