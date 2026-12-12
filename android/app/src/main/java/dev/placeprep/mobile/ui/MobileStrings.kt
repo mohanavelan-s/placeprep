@@ -91,6 +91,13 @@ object MobileStrings {
         "plan_prep_session" to "Plan Today's Prep",
         "recover_overdue" to "Recover Overdue Tasks",
         "practice_recommended" to "Practice Recommended Topic",
+        "today" to "Today",
+        "practice" to "Practice",
+        "launchpad" to "Launchpad",
+        "interview_studio" to "Interview Studio",
+        "intelligence" to "Intelligence",
+        "revision_queue" to "Revision Queue",
+        "study_goal" to "Daily Goal",
     )
 
     private val TAMIL = mapOf(
@@ -173,6 +180,13 @@ object MobileStrings {
         "plan_prep_session" to "இன்றைய பயிற்சி திட்டம்",
         "recover_overdue" to "தாமதமான பணிகளை மீட்டெடு",
         "practice_recommended" to "பரிந்துரைக்கப்பட்ட பயிற்சி",
+        "today" to "இன்று",
+        "practice" to "பயிற்சி",
+        "launchpad" to "தொழில் மையம்",
+        "interview_studio" to "நேர்காணல்",
+        "intelligence" to "திறன் பகுப்பாய்வு",
+        "revision_queue" to "திருப்புதல்",
+        "study_goal" to "தினசரி இலக்கு",
     )
 
     private val HINDI = mapOf(
@@ -255,5 +269,12 @@ object MobileStrings {
         "plan_prep_session" to "आज का सत्र नियोजित करें",
         "recover_overdue" to "बकाया कार्य पूरे करें",
         "practice_recommended" to "अनुशंसित विषय का अभ्यास",
+        "today" to "आज",
+        "practice" to "अभ्यास",
+        "launchpad" to "करियर",
+        "interview_studio" to "इंटरव्यू",
+        "intelligence" to "एनालिटिक्स",
+        "revision_queue" to "रिवीज़न",
+        "study_goal" to "दैनिक लक्ष्य",
     )
 }

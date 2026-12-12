@@ -34,19 +34,23 @@ public class OAuthFlowTest {
         // Valid PKCE S256 challenge (43-128 chars base64url)
         String challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 
-        mockMvc.perform(get("/oauth/authorize")
+        var result = mockMvc.perform(get("/oauth/authorize")
                 .param("response_type", "code")
-                .param("client_id", "local-mcp-test")
-                .param("redirect_uri", "http://127.0.0.1:3000/oauth/callback")
+                .param("client_id", "placeprep-mobile-app")
+                .param("redirect_uri", "placeprep://oauth/callback")
                 .param("state", "test-state-123")
                 .param("code_challenge", challenge)
                 .param("code_challenge_method", "S256")
-                .param("scope", "placeprep.profile.read placeprep.tasks.read"))
+                .param("scope", "placeprep.profile.read placeprep.tasks.read placeprep.tasks.write"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
                 .andExpect(content().string(containsString("Authorize PlacePrep MCP Connector")))
-                .andExpect(content().string(containsString("local-mcp-test")))
-                .andExpect(content().string(containsString("placeprep.profile.read")));
+                .andExpect(content().string(containsString("PlacePrep Android App")))
+                .andExpect(content().string(containsString("placeprep.tasks.read")))
+                .andReturn();
+
+        String html = result.getResponse().getContentAsString();
+        java.nio.file.Files.writeString(java.nio.file.Path.of("target/authorize_rendered.html"), html);
     }
 
     @Test

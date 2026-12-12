@@ -2,6 +2,7 @@ package com.placeprep.controller;
 
 import com.placeprep.dto.AuthResponse;
 import com.placeprep.dto.LoginRequest;
+import com.placeprep.model.User;
 import com.placeprep.repository.OAuthRepository;
 import com.placeprep.service.AuthService;
 import com.placeprep.service.OAuthService;
@@ -100,8 +101,9 @@ public class OAuthController {
         public final String defaultDesc;
         public final String typeBadge; // "READ" or "WRITE"
         public final String badgeClass; // "badge-read" or "badge-write"
+        public final String iconSvg;
 
-        public ScopeItem(String rawScope, String titleKey, String defaultTitle, String descKey, String defaultDesc, String typeBadge, String badgeClass) {
+        public ScopeItem(String rawScope, String titleKey, String defaultTitle, String descKey, String defaultDesc, String typeBadge, String badgeClass, String iconSvg) {
             this.rawScope = rawScope;
             this.titleKey = titleKey;
             this.defaultTitle = defaultTitle;
@@ -109,6 +111,12 @@ public class OAuthController {
             this.defaultDesc = defaultDesc;
             this.typeBadge = typeBadge;
             this.badgeClass = badgeClass;
+            this.iconSvg = iconSvg;
+        }
+
+        public ScopeItem(String rawScope, String titleKey, String defaultTitle, String descKey, String defaultDesc, String typeBadge, String badgeClass) {
+            this(rawScope, titleKey, defaultTitle, descKey, defaultDesc, typeBadge, badgeClass,
+                "WRITE".equalsIgnoreCase(typeBadge) ? SVG_WRITE_SCOPE : SVG_READ_SCOPE);
         }
     }
 
@@ -128,6 +136,8 @@ public class OAuthController {
 
         if (cIdLower.contains("placeprep-mobile-app") || uriLower.startsWith("placeprep://")) {
             return new ClientInfo("PlacePrep Android App", "PlacePrep Mobile", "Verified Mobile App", "placeprep://mobile", SVG_DEV);
+        } else if ("local-mcp-test".equalsIgnoreCase(clientId) || "placeprep-mcp".equalsIgnoreCase(clientId) || cIdLower.contains("mcp") || cIdLower.contains("connector")) {
+            return new ClientInfo("PlacePrep MCP Connector", "PlacePrep MCP", "Verified MCP Connector", host.isEmpty() ? "127.0.0.1" : host, SVG_DEV);
         } else if (cIdLower.contains("chatgpt") || uriLower.contains("chatgpt.com") || uriLower.contains("openai.com")) {
             return new ClientInfo("ChatGPT", "OpenAI", "AI Assistant", host.isEmpty() ? "chatgpt.com" : host, SVG_CHATGPT);
         } else if (cIdLower.contains("claude") || uriLower.contains("claude.ai") || uriLower.contains("anthropic.com")) {
@@ -136,15 +146,45 @@ public class OAuthController {
             return new ClientInfo("Cursor", "Anysphere", "AI Code Editor", host.isEmpty() ? "cursor.com" : host, SVG_CURSOR);
         } else if (cIdLower.contains("postman") || uriLower.contains("pstmn.io")) {
             return new ClientInfo("Postman", "Postman, Inc.", "API Client", host.isEmpty() ? "pstmn.io" : host, SVG_POSTMAN);
-        } else if ("local-mcp-test".equalsIgnoreCase(clientId)) {
-            return new ClientInfo("Local MCP Test Client", "Development Suite", "Local Workspace", host.isEmpty() ? "127.0.0.1" : host, SVG_DEV);
         } else {
             String name = clientId;
             if (name != null && name.length() > 20 && name.contains("-")) {
-                name = "External MCP Connector";
+                name = "PlacePrep MCP Connector";
             }
-            return new ClientInfo(name != null ? name : "MCP Client", "Verified Client", "MCP Agent", host.isEmpty() ? "mcp-service" : host, SVG_GENERIC);
+            return new ClientInfo(name != null ? name : "PlacePrep MCP Connector", "PlacePrep MCP", "Verified Connector", host.isEmpty() ? "mcp-service" : host, SVG_GENERIC);
         }
+    }
+
+    private User resolveAuthenticatedUser(HttpServletRequest req, String sessionToken) {
+        Object attr = req.getAttribute("currentUser");
+        if (attr instanceof User u) return u;
+
+        if (sessionToken != null && !sessionToken.isBlank()) {
+            User u = authService.getUserFromToken(sessionToken);
+            if (u != null) return u;
+        }
+
+        String authHeader = req.getHeader("Authorization");
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            User u = authService.getUserFromToken(authHeader.substring(7).trim());
+            if (u != null) return u;
+        }
+
+        String tokenParam = req.getParameter("token");
+        if (tokenParam != null && !tokenParam.isBlank()) {
+            User u = authService.getUserFromToken(tokenParam.trim());
+            if (u != null) return u;
+        }
+
+        if (req.getCookies() != null) {
+            for (jakarta.servlet.http.Cookie c : req.getCookies()) {
+                if ("placeprep_token".equals(c.getName()) || "token".equals(c.getName())) {
+                    User u = authService.getUserFromToken(c.getValue());
+                    if (u != null) return u;
+                }
+            }
+        }
+        return null;
     }
 
     private ScopeItem resolveScopeItem(String scope) {
@@ -196,7 +236,10 @@ public class OAuthController {
                     <div class="scope-card" data-scope="%s">
                       <div class="scope-row">
                         <div class="scope-title-group">
-                          <span class="scope-name" data-i18n="%s">%s</span>
+                          <div class="scope-left">
+                            %s
+                            <span class="scope-name" data-i18n="%s">%s</span>
+                          </div>
                           <span class="scope-badge %s" data-i18n="%s">%s</span>
                         </div>
                         <div class="scope-desc" data-i18n="%s">%s</div>
@@ -205,6 +248,7 @@ public class OAuthController {
                     </div>
                     """,
                         item.rawScope,
+                        item.iconSvg,
                         item.titleKey, item.defaultTitle,
                         item.badgeClass, item.typeBadge.toLowerCase() + "_badge", item.typeBadge,
                         item.descKey, item.defaultDesc,
@@ -212,6 +256,15 @@ public class OAuthController {
                 ));
             }
         }
+
+        String sessionTokenParam = req.getParameter("session_token");
+        User currentUser = resolveAuthenticatedUser(req, sessionTokenParam);
+        boolean isAuthenticated = (currentUser != null);
+        String userName = currentUser != null ? currentUser.getName() : "";
+        String userEmail = currentUser != null ? currentUser.getEmail() : "";
+        String userInitial = (currentUser != null && !currentUser.getName().isBlank())
+                ? currentUser.getName().substring(0, 1).toUpperCase() : "P";
+        String effectiveSessionToken = sessionTokenParam != null ? sessionTokenParam : "";
 
         String template = getAuthorizeHtmlTemplate();
         return template
@@ -225,7 +278,14 @@ public class OAuthController {
                 .replace("{{REDIRECT_URI}}", tx.redirectUri != null ? tx.redirectUri : "")
                 .replace("{{SCOPES_HTML}}", scopesHtml.toString())
                 .replace("{{SCOPES_COUNT}}", String.valueOf(scopeCount))
-                .replace("{{GOOGLE_CLIENT_ID}}", googleClientId);
+                .replace("{{GOOGLE_CLIENT_ID}}", googleClientId)
+                .replace("{{IS_AUTHENTICATED}}", String.valueOf(isAuthenticated))
+                .replace("{{USER_NAME}}", userName)
+                .replace("{{USER_EMAIL}}", userEmail)
+                .replace("{{USER_INITIAL}}", userInitial)
+                .replace("{{SESSION_TOKEN}}", effectiveSessionToken)
+                .replace("{{AUTH_SESSION_DISPLAY}}", isAuthenticated ? "flex" : "none")
+                .replace("{{LOGIN_BOX_DISPLAY}}", isAuthenticated ? "none" : "block");
     }
 
     private String getAuthorizeHtmlTemplate() {
@@ -239,28 +299,34 @@ public class OAuthController {
               <link rel="icon" type="image/svg+xml" href="/logo.svg">
               <link rel="preconnect" href="https://fonts.googleapis.com">
               <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-              <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+              <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
               <script src="https://accounts.google.com/gsi/client" async defer></script>
               <style>
                 :root {
-                  --bg: #07080d;
-                  --card: #0f121b;
-                  --card-inner: #141724;
+                  --bg: #09090B;
+                  --card: #121215;
+                  --card-inner: #16161B;
+                  --card-subtle: #1C1C22;
                   --border: rgba(255, 255, 255, 0.08);
-                  --border-focus: rgba(225, 29, 72, 0.45);
-                  --text: #f3f4f6;
-                  --text-muted: #9ca3af;
-                  --text-sub: #64748b;
-                  --primary: #e11d48;
-                  --primary-hover: #be123c;
-                  --primary-gradient: linear-gradient(135deg, #e11d48 0%, #be123c 60%, #9f1239 100%);
-                  --accent: #d97706;
-                  --read-color: #06b6d4;
-                  --read-bg: rgba(6, 182, 212, 0.12);
-                  --read-border: rgba(6, 182, 212, 0.3);
-                  --write-color: #f59e0b;
-                  --write-bg: rgba(245, 158, 11, 0.12);
-                  --write-border: rgba(245, 158, 11, 0.3);
+                  --border-focus: rgba(255, 42, 84, 0.6);
+                  --border-prominent: rgba(255, 255, 255, 0.16);
+                  --text: #F4F2ED;
+                  --text-muted: #A1A1AA;
+                  --text-sub: #71717A;
+                  --primary: #FF2A54;
+                  --primary-hover: #E01E45;
+                  --primary-gradient: linear-gradient(135deg, #FF2A54 0%, #D91B41 100%);
+                  --accent: #FF2A54;
+                  --accent-subtle: rgba(255, 42, 84, 0.12);
+                  --read-color: #F4F2ED;
+                  --read-bg: rgba(255, 255, 255, 0.05);
+                  --read-border: rgba(255, 255, 255, 0.08);
+                  --write-color: #FBBF24;
+                  --write-bg: rgba(251, 191, 36, 0.12);
+                  --write-border: rgba(251, 191, 36, 0.35);
+                  --crimson-subtle: rgba(255, 42, 84, 0.12);
+                  --crimson-border: rgba(255, 42, 84, 0.3);
+                  --success: #34D399;
                 }
 
                 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -268,29 +334,29 @@ public class OAuthController {
                 body {
                   background-color: var(--bg);
                   background-image:
-                    radial-gradient(circle at 50% 0%, rgba(225, 29, 72, 0.12), transparent 45%),
-                    radial-gradient(circle at 90% 90%, rgba(217, 119, 6, 0.06), transparent 35%);
+                    radial-gradient(circle at 50% 0%, rgba(255, 42, 84, 0.12), transparent 45%),
+                    radial-gradient(circle at 80% 90%, rgba(255, 42, 84, 0.04), transparent 40%);
                   color: var(--text);
                   font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
                   min-height: 100vh;
                   display: flex;
                   justify-content: center;
                   align-items: center;
-                  padding: 24px 16px;
+                  padding: 28px 16px;
                   overflow-x: hidden;
                 }
 
                 .auth-wrapper {
-                  max-width: 480px;
+                  max-width: 520px;
                   width: 100%;
                 }
 
                 .card {
                   background: var(--card);
                   border: 1px solid var(--border);
-                  border-radius: 20px;
-                  padding: 32px;
-                  box-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(225, 29, 72, 0.1);
+                  border-radius: 24px;
+                  padding: 32px 28px;
+                  box-shadow: 0 28px 80px -16px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 42, 84, 0.12);
                   position: relative;
                 }
 
@@ -301,7 +367,7 @@ public class OAuthController {
                   align-items: center;
                   padding-bottom: 20px;
                   border-bottom: 1px solid var(--border);
-                  margin-bottom: 24px;
+                  margin-bottom: 20px;
                 }
 
                 .brand-group {
@@ -312,7 +378,7 @@ public class OAuthController {
 
                 .brand-title {
                   font-family: 'Cormorant Garamond', Georgia, serif;
-                  font-size: 1.55rem;
+                  font-size: 1.6rem;
                   font-weight: 700;
                   letter-spacing: 0.12em;
                   color: #fff;
@@ -358,28 +424,77 @@ public class OAuthController {
                   color: #fff;
                 }
 
+                /* MCP Protocol Master Badge */
+                .mcp-protocol-ribbon {
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-between;
+                  background: rgba(255, 42, 84, 0.06);
+                  border: 1px solid rgba(255, 42, 84, 0.22);
+                  border-radius: 12px;
+                  padding: 10px 14px;
+                  margin-bottom: 18px;
+                }
+
+                .mcp-ribbon-left {
+                  display: flex;
+                  align-items: center;
+                  gap: 8px;
+                }
+
+                .mcp-pulse-dot {
+                  width: 8px;
+                  height: 8px;
+                  border-radius: 50%;
+                  background: #FF2A54;
+                  box-shadow: 0 0 10px #FF2A54;
+                  animation: pulseDot 2s ease infinite;
+                }
+
+                @keyframes pulseDot {
+                  0%, 100% { opacity: 1; transform: scale(1); }
+                  50% { opacity: 0.4; transform: scale(0.85); }
+                }
+
+                .mcp-ribbon-title {
+                  font-size: 0.72rem;
+                  font-weight: 700;
+                  letter-spacing: 0.1em;
+                  color: #F4F2ED;
+                  text-transform: uppercase;
+                }
+
+                .mcp-ribbon-meta {
+                  font-size: 0.68rem;
+                  font-family: 'JetBrains Mono', ui-monospace, monospace;
+                  color: #FDA4AF;
+                  background: rgba(255, 42, 84, 0.12);
+                  padding: 2px 7px;
+                  border-radius: 4px;
+                }
+
                 /* Client Box */
                 .client-box {
                   background: var(--card-inner);
-                  border: 1px solid rgba(255, 255, 255, 0.06);
-                  border-radius: 14px;
+                  border: 1px solid rgba(255, 255, 255, 0.08);
+                  border-radius: 16px;
                   padding: 16px;
                   display: flex;
                   align-items: flex-start;
                   gap: 14px;
-                  margin-bottom: 20px;
+                  margin-bottom: 18px;
                 }
 
                 .client-icon-wrapper {
-                  width: 44px;
-                  height: 44px;
-                  border-radius: 12px;
+                  width: 48px;
+                  height: 48px;
+                  border-radius: 14px;
                   background: rgba(255, 255, 255, 0.05);
                   border: 1px solid var(--border);
                   display: flex;
                   align-items: center;
                   justify-content: center;
-                  color: #fca5a5;
+                  color: #fda4af;
                   flex-shrink: 0;
                 }
 
@@ -397,50 +512,148 @@ public class OAuthController {
                 }
 
                 .client-name {
-                  font-size: 1.05rem;
+                  font-size: 1.1rem;
                   font-weight: 700;
                   color: #fff;
                 }
 
                 .client-brand-badge {
-                  font-size: 0.68rem;
-                  font-weight: 600;
-                  padding: 2px 6px;
+                  font-size: 0.65rem;
+                  font-weight: 700;
+                  padding: 2px 8px;
                   border-radius: 4px;
-                  background: rgba(225, 29, 72, 0.15);
-                  color: #fda4af;
-                  border: 1px solid rgba(225, 29, 72, 0.3);
+                  background: rgba(255, 42, 84, 0.15);
+                  color: #ff8da4;
+                  border: 1px solid rgba(255, 42, 84, 0.3);
                   text-transform: uppercase;
-                  letter-spacing: 0.05em;
+                  letter-spacing: 0.06em;
                 }
 
                 .client-desc {
-                  font-size: 0.84rem;
+                  font-size: 0.82rem;
                   color: var(--text-muted);
-                  line-height: 1.4;
-                  margin-bottom: 6px;
+                  line-height: 1.45;
+                  margin-bottom: 8px;
                 }
 
                 .client-host-pill {
                   display: inline-flex;
                   align-items: center;
-                  gap: 4px;
+                  gap: 5px;
                   font-size: 0.72rem;
-                  color: #94a3b8;
-                  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-                  background: rgba(0, 0, 0, 0.25);
-                  padding: 2px 6px;
-                  border-radius: 4px;
-                  border: 1px solid rgba(255, 255, 255, 0.04);
+                  color: #A1A1AA;
+                  font-family: 'JetBrains Mono', ui-monospace, monospace;
+                  background: rgba(0, 0, 0, 0.35);
+                  padding: 3px 8px;
+                  border-radius: 6px;
+                  border: 1px solid rgba(255, 255, 255, 0.05);
                 }
 
                 .client-id-raw {
                   display: none;
                 }
 
+                /* MCP Tool Schemas Accordion / Showcase */
+                .mcp-schemas-section {
+                  margin-bottom: 20px;
+                  background: rgba(255, 255, 255, 0.02);
+                  border: 1px solid rgba(255, 255, 255, 0.06);
+                  border-radius: 14px;
+                  overflow: hidden;
+                }
+
+                .mcp-schemas-header {
+                  padding: 12px 14px;
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                  cursor: pointer;
+                  user-select: none;
+                  background: rgba(255, 255, 255, 0.03);
+                  transition: background 0.15s ease;
+                }
+
+                .mcp-schemas-header:hover {
+                  background: rgba(255, 255, 255, 0.06);
+                }
+
+                .mcp-schemas-title-left {
+                  display: flex;
+                  align-items: center;
+                  gap: 8px;
+                }
+
+                .mcp-schemas-title {
+                  font-size: 0.76rem;
+                  font-weight: 700;
+                  letter-spacing: 0.08em;
+                  text-transform: uppercase;
+                  color: #F4F2ED;
+                }
+
+                .mcp-badge-counter {
+                  font-size: 0.65rem;
+                  font-weight: 700;
+                  background: rgba(255, 42, 84, 0.12);
+                  color: #FF8DA4;
+                  border: 1px solid rgba(255, 42, 84, 0.28);
+                  padding: 2px 7px;
+                  border-radius: 9999px;
+                }
+
+                .mcp-chevron {
+                  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+                  color: #71717A;
+                }
+
+                .mcp-schemas-body {
+                  padding: 12px 14px;
+                  display: none;
+                  border-top: 1px solid rgba(255, 255, 255, 0.06);
+                }
+
+                .mcp-tool-pill-list {
+                  display: grid;
+                  grid-template-columns: 1fr;
+                  gap: 8px;
+                  margin-bottom: 12px;
+                }
+
+                .mcp-tool-item {
+                  background: #0E0F14;
+                  border: 1px solid rgba(255, 255, 255, 0.06);
+                  border-radius: 8px;
+                  padding: 8px 10px;
+                }
+
+                .mcp-tool-name {
+                  font-family: 'JetBrains Mono', ui-monospace, monospace;
+                  font-size: 0.76rem;
+                  font-weight: 600;
+                  color: #F4F2ED;
+                }
+
+                .mcp-tool-desc {
+                  font-size: 0.72rem;
+                  color: #A1A1AA;
+                  margin-top: 2px;
+                }
+
+                .mcp-schema-code-block {
+                  background: #070709;
+                  border: 1px solid rgba(255, 255, 255, 0.06);
+                  border-radius: 8px;
+                  padding: 10px;
+                  font-family: 'JetBrains Mono', ui-monospace, monospace;
+                  font-size: 0.68rem;
+                  color: #E2E8F0;
+                  line-height: 1.5;
+                  overflow-x: auto;
+                }
+
                 /* Permissions section */
                 .perms-section {
-                  margin-bottom: 22px;
+                  margin-bottom: 20px;
                 }
 
                 .perms-header {
@@ -451,7 +664,7 @@ public class OAuthController {
                 }
 
                 .perms-title {
-                  font-size: 0.78rem;
+                  font-size: 0.75rem;
                   font-weight: 700;
                   text-transform: uppercase;
                   letter-spacing: 0.08em;
@@ -459,7 +672,7 @@ public class OAuthController {
                 }
 
                 .perms-count {
-                  font-size: 0.72rem;
+                  font-size: 0.7rem;
                   font-weight: 600;
                   color: #94a3b8;
                   background: rgba(255, 255, 255, 0.06);
@@ -487,8 +700,24 @@ public class OAuthController {
                   align-items: center;
                 }
 
+                .scope-left {
+                  display: flex;
+                  align-items: center;
+                  gap: 8px;
+                }
+
+                .scope-type-icon {
+                  flex-shrink: 0;
+                  color: #94a3b8;
+                }
+
+                .scope-card[data-scope*="write"] .scope-type-icon,
+                .scope-card[data-scope*="all"] .scope-type-icon {
+                  color: #fbbf24;
+                }
+
                 .scope-name {
-                  font-size: 0.88rem;
+                  font-size: 0.86rem;
                   font-weight: 600;
                   color: #f1f5f9;
                 }
@@ -496,9 +725,11 @@ public class OAuthController {
                 .scope-badge {
                   font-size: 0.65rem;
                   font-weight: 700;
-                  padding: 2px 6px;
-                  border-radius: 4px;
+                  padding: 2px 8px;
+                  border-radius: 9999px;
                   letter-spacing: 0.05em;
+                  display: inline-flex;
+                  align-items: center;
                 }
 
                 .badge-read {
@@ -514,21 +745,150 @@ public class OAuthController {
                 }
 
                 .scope-desc {
-                  font-size: 0.78rem;
+                  font-size: 0.76rem;
                   color: var(--text-muted);
                   line-height: 1.35;
                 }
 
                 .scope-code {
-                  font-size: 0.7rem;
+                  font-size: 0.68rem;
                   color: #64748b;
-                  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                  font-family: 'JetBrains Mono', ui-monospace, monospace;
                   margin-top: 2px;
+                }
+
+                /* Active User Session Card */
+                .user-session-card {
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-between;
+                  background: #0E0F14;
+                  border: 1px solid rgba(255, 42, 84, 0.25);
+                  border-radius: 14px;
+                  padding: 14px 16px;
+                  margin-bottom: 16px;
+                }
+
+                .user-session-left {
+                  display: flex;
+                  align-items: center;
+                  gap: 12px;
+                }
+
+                .user-avatar-circle {
+                  width: 42px;
+                  height: 42px;
+                  border-radius: 50%;
+                  background: linear-gradient(135deg, #FF2A54 0%, #D91B41 100%);
+                  color: #FFFFFF;
+                  font-weight: 700;
+                  font-size: 1.1rem;
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  box-shadow: 0 4px 12px rgba(255, 42, 84, 0.35);
+                  flex-shrink: 0;
+                }
+
+                .user-session-details {
+                  display: flex;
+                  flex-direction: column;
+                  gap: 2px;
+                }
+
+                .user-session-name {
+                  font-size: 0.92rem;
+                  font-weight: 700;
+                  color: #F4F2ED;
+                }
+
+                .user-session-email {
+                  font-size: 0.76rem;
+                  color: #A1A1AA;
+                  font-family: 'JetBrains Mono', monospace;
+                }
+
+                .user-session-badge {
+                  display: inline-flex;
+                  align-items: center;
+                  gap: 4px;
+                  font-size: 0.65rem;
+                  color: #34D399;
+                  font-weight: 600;
+                  margin-top: 2px;
+                }
+
+                .btn-switch-account {
+                  background: rgba(255, 255, 255, 0.05);
+                  border: 1px solid rgba(255, 255, 255, 0.12);
+                  color: #A1A1AA;
+                  font-size: 0.72rem;
+                  font-weight: 600;
+                  padding: 6px 12px;
+                  border-radius: 8px;
+                  cursor: pointer;
+                  transition: all 0.15s ease;
+                }
+
+                .btn-switch-account:hover {
+                  background: rgba(255, 255, 255, 0.1);
+                  color: #F4F2ED;
+                  border-color: rgba(255, 255, 255, 0.2);
+                }
+
+                /* Application Login Section in Editorial Bento */
+                .auth-box-section {
+                  background: var(--card-inner);
+                  border: 1px solid rgba(255, 255, 255, 0.06);
+                  border-radius: 16px;
+                  padding: 18px;
+                  margin-bottom: 20px;
+                }
+
+                .auth-box-header {
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-between;
+                  margin-bottom: 14px;
+                }
+
+                .auth-box-title {
+                  font-size: 0.76rem;
+                  font-weight: 700;
+                  letter-spacing: 0.08em;
+                  text-transform: uppercase;
+                  color: #F4F2ED;
+                }
+
+                .auth-tabs-tray {
+                  display: flex;
+                  background: rgba(0, 0, 0, 0.4);
+                  border: 1px solid var(--border);
+                  border-radius: 9999px;
+                  padding: 2px;
+                  gap: 2px;
+                }
+
+                .auth-tab-btn {
+                  background: transparent;
+                  border: none;
+                  color: var(--text-muted);
+                  font-size: 0.7rem;
+                  font-weight: 600;
+                  padding: 4px 10px;
+                  border-radius: 9999px;
+                  cursor: pointer;
+                  transition: all 0.15s ease;
+                }
+
+                .auth-tab-btn.active {
+                  background: rgba(255, 255, 255, 0.1);
+                  color: #fff;
                 }
 
                 /* Google Sign In */
                 .google-container {
-                  margin: 20px 0 16px 0;
+                  margin: 12px 0;
                   display: flex;
                   flex-direction: column;
                   align-items: center;
@@ -545,7 +905,7 @@ public class OAuthController {
                 .status-msg {
                   display: none;
                   font-size: 0.8rem;
-                  color: #38bdf8;
+                  color: #e26d75;
                   text-align: center;
                 }
 
@@ -554,9 +914,9 @@ public class OAuthController {
                   display: flex;
                   align-items: center;
                   text-align: center;
-                  margin: 18px 0;
+                  margin: 14px 0;
                   color: var(--text-sub);
-                  font-size: 0.74rem;
+                  font-size: 0.72rem;
                   text-transform: uppercase;
                   letter-spacing: 0.08em;
                 }
@@ -567,18 +927,18 @@ public class OAuthController {
                 }
 
                 .divider span:nth-child(2) {
-                  padding: 0 12px;
+                  padding: 0 10px;
                 }
 
                 /* Credentials Form */
                 .form-group {
-                  margin-bottom: 14px;
+                  margin-bottom: 12px;
                 }
 
                 label {
                   display: block;
-                  margin-bottom: 6px;
-                  font-size: 0.78rem;
+                  margin-bottom: 5px;
+                  font-size: 0.76rem;
                   font-weight: 600;
                   color: var(--text-muted);
                   letter-spacing: 0.02em;
@@ -590,12 +950,12 @@ public class OAuthController {
 
                 input {
                   width: 100%;
-                  padding: 11px 14px;
+                  padding: 10px 14px;
                   border-radius: 10px;
-                  background: #090a10;
-                  border: 1px solid #23293d;
+                  background: #090A10;
+                  border: 1px solid rgba(255, 255, 255, 0.09);
                   color: var(--text);
-                  font-size: 0.95rem;
+                  font-size: 0.92rem;
                   font-family: inherit;
                   transition: border-color 0.15s ease, box-shadow 0.15s ease;
                 }
@@ -603,7 +963,7 @@ public class OAuthController {
                 input:focus {
                   outline: none;
                   border-color: var(--primary);
-                  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.2);
+                  box-shadow: 0 0 0 3px rgba(255, 42, 84, 0.2);
                 }
 
                 .password-input {
@@ -617,7 +977,7 @@ public class OAuthController {
                   transform: translateY(-50%);
                   background: transparent;
                   border: none;
-                  color: #64748b;
+                  color: #71717A;
                   padding: 6px;
                   cursor: pointer;
                   display: flex;
@@ -631,45 +991,44 @@ public class OAuthController {
                   color: var(--text);
                 }
 
-                .toggle-password-btn:focus {
-                  outline: 2px solid var(--primary);
-                }
-
                 /* Buttons row */
                 .actions-row {
                   display: flex;
                   gap: 10px;
-                  margin-top: 22px;
+                  margin-top: 18px;
                 }
 
                 .btn {
                   flex: 1;
-                  padding: 12px 16px;
-                  border-radius: 10px;
+                  padding: 12px 20px;
+                  border-radius: 9999px;
                   font-size: 0.92rem;
                   font-weight: 600;
                   cursor: pointer;
                   border: none;
-                  transition: all 0.15s ease;
+                  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
                   display: flex;
                   align-items: center;
                   justify-content: center;
                   gap: 8px;
                   text-decoration: none;
-                  min-height: 46px;
+                  min-height: 48px;
                 }
 
                 .btn-primary {
                   background: var(--primary-gradient);
                   color: #fff;
-                  box-shadow: 0 4px 14px rgba(225, 29, 72, 0.35);
-                  border: 1px solid rgba(255, 255, 255, 0.12);
+                  box-shadow: 0 4px 18px rgba(255, 42, 84, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+                  border: 1px solid rgba(255, 255, 255, 0.2);
                 }
 
                 .btn-primary:hover:not(:disabled) {
-                  opacity: 0.94;
-                  transform: translateY(-1px);
-                  box-shadow: 0 6px 20px rgba(225, 29, 72, 0.45);
+                  opacity: 0.96;
+                  box-shadow: 0 6px 24px rgba(255, 42, 84, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+                }
+
+                .btn-primary:active:not(:disabled) {
+                  transform: scale(0.97);
                 }
 
                 .btn-primary:disabled {
@@ -678,14 +1037,20 @@ public class OAuthController {
                 }
 
                 .btn-secondary {
-                  background: transparent;
+                  background: rgba(255, 255, 255, 0.04);
                   color: var(--text-muted);
                   border: 1px solid rgba(255, 255, 255, 0.12);
+                  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
                 }
 
                 .btn-secondary:hover {
-                  background: rgba(255, 255, 255, 0.05);
+                  background: rgba(255, 255, 255, 0.08);
                   color: var(--text);
+                  border-color: rgba(255, 255, 255, 0.2);
+                }
+
+                .btn-secondary:active {
+                  transform: scale(0.98);
                 }
 
                 /* Spinner */
@@ -704,11 +1069,11 @@ public class OAuthController {
 
                 /* Trust Footer */
                 .trust-footer {
-                  margin-top: 20px;
-                  padding-top: 16px;
+                  margin-top: 18px;
+                  padding-top: 14px;
                   border-top: 1px solid var(--border);
                   text-align: center;
-                  font-size: 0.74rem;
+                  font-size: 0.72rem;
                   color: var(--text-sub);
                   display: flex;
                   align-items: center;
@@ -717,9 +1082,17 @@ public class OAuthController {
                 }
 
                 @media (max-width: 480px) {
-                  .card { padding: 24px 18px; border-radius: 16px; }
-                  .actions-row { flex-direction: column; }
+                  body { padding: 12px 10px; }
+                  .auth-wrapper { max-width: 100%; }
+                  .card { padding: 20px 16px; border-radius: 18px; }
+                  .header-bar { margin-bottom: 16px; padding-bottom: 14px; }
                   .brand-title { font-size: 1.35rem; }
+                  .client-box { padding: 12px; margin-bottom: 14px; gap: 10px; }
+                  .client-icon-wrapper { width: 40px; height: 40px; }
+                  .perms-section { margin-bottom: 16px; }
+                  .scope-card { padding: 8px 10px; margin-bottom: 6px; }
+                  .actions-row { flex-direction: column-reverse; gap: 8px; margin-top: 14px; }
+                  .btn-primary, .btn-secondary { height: 44px; font-size: 0.88rem; }
                 }
               </style>
             </head>
@@ -732,13 +1105,13 @@ public class OAuthController {
                       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="40" height="40" aria-hidden="true" style="flex-shrink:0;">
                         <defs>
                           <linearGradient id="sigil-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                            <stop offset="0%" stop-color="#e11d48"/>
-                            <stop offset="100%" stop-color="#d97706"/>
+                            <stop offset="0%" stop-color="#FF2A54"/>
+                            <stop offset="100%" stop-color="#FBBF24"/>
                           </linearGradient>
                         </defs>
-                        <rect x="4" y="4" width="56" height="56" rx="16" fill="#12141e" stroke="#4c1d24" stroke-width="2"/>
+                        <rect x="4" y="4" width="56" height="56" rx="16" fill="#121215" stroke="#FF2A54" stroke-width="1.5" stroke-opacity="0.3"/>
                         <path d="M20 46V18h16.5c7 0 11.5 3.8 11.5 10.1 0 6.5-4.7 10.5-12 10.5H28.5V46H20Z" fill="url(#sigil-grad)"/>
-                        <path d="M28.5 32.1h7.1c3.2 0 4.9-1.5 4.9-4 0-2.6-1.7-4-4.9-4h-7.1v8Z" fill="#12141e" opacity="0.85"/>
+                        <path d="M28.5 32.1h7.1c3.2 0 4.9-1.5 4.9-4 0-2.6-1.7-4-4.9-4h-7.1v8Z" fill="#121215" opacity="0.9"/>
                       </svg>
                       <div>
                         <div class="brand-title">PLACEPREP</div>
@@ -754,6 +1127,15 @@ public class OAuthController {
                     </div>
                   </div>
 
+                  <!-- MCP Protocol Banner -->
+                  <div class="mcp-protocol-ribbon">
+                    <div class="mcp-ribbon-left">
+                      <span class="mcp-pulse-dot" aria-hidden="true"></span>
+                      <span class="mcp-ribbon-title">MCP Protocol Connector &bull; v1.0</span>
+                    </div>
+                    <span class="mcp-ribbon-meta">RFC-7636 S256</span>
+                  </div>
+
                   <!-- Client Request Info Box -->
                   <div class="client-box">
                     <div class="client-icon-wrapper">
@@ -765,7 +1147,7 @@ public class OAuthController {
                         <span class="client-brand-badge">{{CLIENT_BADGE}}</span>
                       </div>
                       <div class="client-desc">
-                        <span data-i18n="client_requests_access">is requesting authorization to connect with your PlacePrep account.</span>
+                        <span data-i18n="client_requests_access">is requesting authorization to connect with your PlacePrep account via Model Context Protocol.</span>
                       </div>
                       <div class="client-host-pill" title="Target callback origin">
                         <span data-i18n="callback_label">Callback:</span>
@@ -775,7 +1157,54 @@ public class OAuthController {
                     </div>
                   </div>
 
-                  <!-- Requested Scopes -->
+                  <!-- MCP Registered Tool Schemas Showcase (Expandable) -->
+                  <div class="mcp-schemas-section">
+                    <div class="mcp-schemas-header" id="mcp-header-btn" onclick="toggleMcpSchemas()">
+                      <div class="mcp-schemas-title-left">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FF2A54" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                        <span class="mcp-schemas-title">Registered MCP Tool Schemas</span>
+                      </div>
+                      <div style="display:flex; align-items:center; gap:8px;">
+                        <span class="mcp-badge-counter">6 Tools</span>
+                        <svg id="mcp-chevron-icon" class="mcp-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                      </div>
+                    </div>
+                    <div class="mcp-schemas-body" id="mcp-schemas-content">
+                      <div class="mcp-tool-pill-list">
+                        <div class="mcp-tool-item">
+                          <div class="mcp-tool-name">placeprep_get_daily_tasks(filter, limit)</div>
+                          <div class="mcp-tool-desc">Retrieves prioritized prep missions, deadlines, and progress states.</div>
+                        </div>
+                        <div class="mcp-tool-item">
+                          <div class="mcp-tool-name">placeprep_create_task(title, category, durationMinutes)</div>
+                          <div class="mcp-tool-desc">Schedules focused coding or interview milestones with difficulty ratings.</div>
+                        </div>
+                        <div class="mcp-tool-item">
+                          <div class="mcp-tool-name">placeprep_get_progress_matrix(includeBreakdown)</div>
+                          <div class="mcp-tool-desc">Returns multi-axis readiness vectors, streak history, and weak spots.</div>
+                        </div>
+                        <div class="mcp-tool-item">
+                          <div class="mcp-tool-name">placeprep_run_code_sandbox(language, code)</div>
+                          <div class="mcp-tool-desc">Compiles and evaluates candidate code against isolated runtime test cases.</div>
+                        </div>
+                      </div>
+                      <pre class="mcp-schema-code-block"><code>// Schema excerpt: placeprep_get_daily_tasks
+{
+  "type": "function",
+  "name": "placeprep_get_daily_tasks",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "status": { "type": "string", "enum": ["PENDING", "COMPLETED", "ALL"] },
+      "limit": { "type": "integer", "default": 10 }
+    },
+    "required": ["status"]
+  }
+}</code></pre>
+                    </div>
+                  </div>
+
+                  <!-- Requested Permissions & Scopes -->
                   <div class="perms-section">
                     <div class="perms-header">
                       <span class="perms-title" data-i18n="perms_header">Requested Permissions</span>
@@ -786,75 +1215,104 @@ public class OAuthController {
                     </div>
                   </div>
 
-                  <!-- Google OAuth Button -->
-                  <div class="google-container">
-                    <div id="g_id_onload"
-                         data-client_id="{{GOOGLE_CLIENT_ID}}"
-                         data-context="signin"
-                         data-callback="handleGoogleCredential"
-                         data-auto_prompt="false">
-                    </div>
-                    <div class="google-btn-wrapper">
-                      <div class="g_id_signin"
-                           data-type="standard"
-                           data-shape="rectangular"
-                           data-theme="filled_black"
-                           data-text="signin_with"
-                           data-size="large"
-                           data-logo_alignment="left"
-                           data-width="416">
+                  <!-- Application Login Panel in Editorial Bento -->
+                  <div class="auth-box-section">
+                    <!-- 1-Click Authenticated Session State (Active User) -->
+                    <div id="auth-session-card" style="display: {{AUTH_SESSION_DISPLAY}};" class="user-session-card">
+                      <div class="user-session-left">
+                        <div class="user-avatar-circle">{{USER_INITIAL}}</div>
+                        <div class="user-session-details">
+                          <div class="user-session-name">{{USER_NAME}}</div>
+                          <div class="user-session-email">{{USER_EMAIL}}</div>
+                          <div class="user-session-badge">
+                            <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/></svg>
+                            Active PlacePrep Account
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                    <div id="google-status" class="status-msg" role="status" aria-live="polite"></div>
-                  </div>
-
-                  <div class="divider">
-                    <span></span>
-                    <span data-i18n="divider_or_password">or sign in with password</span>
-                    <span></span>
-                  </div>
-
-                  <!-- Hidden form for Google OAuth submit -->
-                  <form id="google-consent-form" method="post" action="/oauth/consent" style="display:none;">
-                    <input type="hidden" name="transaction_id" value="{{TX_ID}}">
-                    <input type="hidden" name="decision" value="approve">
-                    <input type="hidden" id="google-credential-input" name="google_credential" value="">
-                  </form>
-
-                  <!-- Standard Email & Password Form -->
-                  <form method="post" action="/oauth/consent" id="auth-form">
-                    <input type="hidden" name="transaction_id" value="{{TX_ID}}">
-                    
-                    <div class="form-group">
-                      <label for="identifier" data-i18n="label_identifier">Email or Username</label>
-                      <input id="identifier" name="identifier" autocomplete="username" placeholder="student@example.com" required>
+                      <button type="button" class="btn-switch-account" onclick="switchAccount()">Switch</button>
                     </div>
 
-                    <div class="form-group">
-                      <label for="password" data-i18n="label_password">Password</label>
-                      <div class="input-wrapper">
-                        <input id="password" name="password" type="password" class="password-input" autocomplete="current-password" placeholder="••••••••" required>
-                        <button type="button" id="toggle-password" class="toggle-password-btn" aria-label="Toggle password visibility" title="Toggle password visibility">
-                          <svg id="eye-show" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                          <svg id="eye-hide" style="display:none;" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                    <!-- Hidden form for Google OAuth submit -->
+                    <form id="google-consent-form" method="post" action="/oauth/consent" style="display:none;">
+                      <input type="hidden" name="transaction_id" value="{{TX_ID}}">
+                      <input type="hidden" name="decision" value="approve">
+                      <input type="hidden" id="google-credential-input" name="google_credential" value="">
+                    </form>
+
+                    <!-- Main Consent & Auth Form -->
+                    <form method="post" action="/oauth/consent" id="auth-form">
+                      <input type="hidden" name="transaction_id" value="{{TX_ID}}">
+                      <input type="hidden" id="session-token-input" name="session_token" value="{{SESSION_TOKEN}}">
+
+                      <!-- Unauthenticated Login Box (Password / Google) -->
+                      <div id="login-box" style="display: {{LOGIN_BOX_DISPLAY}};">
+                        <div class="auth-box-header">
+                          <span class="auth-box-title" data-i18n="auth_section_title">Authorize &amp; Sign In</span>
+                          <div class="auth-tabs-tray">
+                            <button type="button" class="auth-tab-btn active" id="tab-password" onclick="switchAuthTab('password')">Password</button>
+                            <button type="button" class="auth-tab-btn" id="tab-google" onclick="switchAuthTab('google')">Google</button>
+                          </div>
+                        </div>
+
+                        <!-- Google OAuth Container -->
+                        <div id="pane-google" style="display:none;" class="google-container">
+                          <div id="g_id_onload"
+                               data-client_id="{{GOOGLE_CLIENT_ID}}"
+                               data-context="signin"
+                               data-callback="handleGoogleCredential"
+                               data-auto_prompt="false">
+                          </div>
+                          <div class="google-btn-wrapper">
+                            <div class="g_id_signin"
+                                 data-type="standard"
+                                 data-shape="rectangular"
+                                 data-theme="filled_black"
+                                 data-text="signin_with"
+                                 data-size="large"
+                                 data-logo_alignment="left"
+                                 data-width="416">
+                            </div>
+                          </div>
+                          <div id="google-status" class="status-msg" role="status" aria-live="polite"></div>
+                        </div>
+
+                        <!-- Email & Password Form Inputs -->
+                        <div id="pane-password">
+                          <div class="form-group">
+                            <label for="identifier" data-i18n="label_identifier">Email or Username</label>
+                            <input id="identifier" name="identifier" autocomplete="username" placeholder="student@example.com">
+                          </div>
+
+                          <div class="form-group">
+                            <label for="password" data-i18n="label_password">Password</label>
+                            <div class="input-wrapper">
+                              <input id="password" name="password" type="password" class="password-input" autocomplete="current-password" placeholder="••••••••">
+                              <button type="button" id="toggle-password" class="toggle-password-btn" aria-label="Toggle password visibility" title="Toggle password visibility">
+                                <svg id="eye-show" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                <svg id="eye-hide" style="display:none;" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="actions-row">
+                        <button type="submit" name="decision" value="approve" id="btn-approve" class="btn btn-primary">
+                          <span data-i18n="btn_authorize">Authorize MCP Connector</span>
+                          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                        </button>
+                        <button type="submit" name="decision" value="reject" id="btn-cancel" class="btn btn-secondary">
+                          <span data-i18n="btn_cancel">Decline</span>
                         </button>
                       </div>
-                    </div>
-
-                    <div class="actions-row">
-                      <button type="submit" name="decision" value="approve" id="btn-approve" class="btn btn-primary">
-                        <span data-i18n="btn_authorize">Authorize Connector</span>
-                      </button>
-                      <button type="submit" name="decision" value="reject" id="btn-cancel" class="btn btn-secondary">
-                        <span data-i18n="btn_cancel">Cancel</span>
-                      </button>
-                    </div>
-                  </form>
+                    </form>
+                  </div>
 
                   <!-- Trust & Security Footer -->
                   <div class="trust-footer">
                     <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                    <span data-i18n="trust_note">Secured via OAuth 2.1 • PKCE S256 • Scoped Bearer Token</span>
+                    <span data-i18n="trust_note">Secured via OAuth 2.1 • PKCE S256 • Scoped MCP Bearer Token</span>
                   </div>
                 </main>
               </div>
@@ -863,9 +1321,10 @@ public class OAuthController {
                 const i18n = {
                   en: {
                     tagline: "Focus. Discipline. Growth.",
-                    client_requests_access: "is requesting authorization to connect with your PlacePrep account.",
+                    client_requests_access: "is requesting authorization to connect with your PlacePrep account via Model Context Protocol.",
                     callback_label: "Callback:",
                     perms_header: "Requested Permissions",
+                    auth_section_title: "Authorize & Sign In",
                     read_badge: "READ",
                     write_badge: "WRITE",
                     scope_tasks_read_title: "Tasks",
@@ -876,21 +1335,21 @@ public class OAuthController {
                     scope_progress_read_desc: "View readiness diagnostics, analytics, and consistency scores",
                     scope_profile_read_title: "Account Profile",
                     scope_profile_read_desc: "View your profile information, target company tracks, and settings",
-                    divider_or_password: "or sign in with password",
                     label_identifier: "Email or Username",
                     placeholder_identifier: "student@example.com",
                     label_password: "Password",
-                    btn_authorize: "Authorize Connector",
-                    btn_authorizing: "Authorizing...",
-                    btn_cancel: "Cancel",
+                    btn_authorize: "Authorize MCP Connector",
+                    btn_authorizing: "Connecting to MCP...",
+                    btn_cancel: "Decline",
                     google_verifying: "Verifying Google authentication...",
-                    trust_note: "Secured via OAuth 2.1 • PKCE S256 • Scoped Bearer Token"
+                    trust_note: "Secured via OAuth 2.1 • PKCE S256 • Scoped MCP Bearer Token"
                   },
                   ta: {
                     tagline: "கவனம். ஒழுக்கம். வளர்ச்சி.",
-                    client_requests_access: "உங்கள் PlacePrep கணக்கை அணுக அனுமதி கோருகிறது.",
+                    client_requests_access: "Model Context Protocol வழியே உங்கள் PlacePrep கணக்கை அணுக அனுமதி கோருகிறது.",
                     callback_label: "திரும்பும் முகவரி:",
                     perms_header: "கோரப்பட்ட அனுமதிகள்",
+                    auth_section_title: "அங்கீகரித்து உள்நுழையவும்",
                     read_badge: "பார்வை",
                     write_badge: "மாற்று",
                     scope_tasks_read_title: "பணிகள்",
@@ -901,21 +1360,21 @@ public class OAuthController {
                     scope_progress_read_desc: "உங்கள் பகுப்பாய்வு, தொடர்ச்சி மற்றும் தயார்நிலை அளவீடுகளைப் பார்க்கவும்",
                     scope_profile_read_title: "சுயவிவரம்",
                     scope_profile_read_desc: "உங்கள் சுயவிவர தகவல் மற்றும் இலக்கு பணிகளைப் பார்க்கவும்",
-                    divider_or_password: "அல்லது கடவுச்சொல் மூலம் உள்நுழைக",
                     label_identifier: "மின்னஞ்சல் அல்லது பயனர்பெயர்",
                     placeholder_identifier: "student@example.com",
                     label_password: "கடவுச்சொல்",
-                    btn_authorize: "இணைப்பியை அங்கீகரி",
-                    btn_authorizing: "அங்கீகரிக்கிறது...",
-                    btn_cancel: "ரத்து செய்",
+                    btn_authorize: "MCP இணைப்பியை அங்கீகரி",
+                    btn_authorizing: "இணைக்கிறது...",
+                    btn_cancel: "நிராகரி",
                     google_verifying: "Google உள்நுழைவு சரிபார்க்கப்படுகிறது...",
-                    trust_note: "OAuth 2.1 • PKCE S256 • மறைகுறியாக்கப்பட்ட டோக்கன் மூலம் பாதுகாப்பானது"
+                    trust_note: "OAuth 2.1 • PKCE S256 • மறைகுறியாக்கப்பட்ட MCP டோக்கன் மூலம் பாதுகாப்பானது"
                   },
                   hi: {
                     tagline: "फोकस. अनुशासन. विकास.",
-                    client_requests_access: "आपके PlacePrep खाते तक पहुँचने की अनुमति का अनुरोध कर रहा है.",
+                    client_requests_access: "Model Context Protocol के माध्यम से आपके PlacePrep खाते तक पहुँचने की अनुमति का अनुरोध कर रहा है.",
                     callback_label: "कॉलबैक:",
                     perms_header: "अनुरोधित अनुमतियाँ",
+                    auth_section_title: "अधिकृत करें और साइन इन करें",
                     read_badge: "पठन",
                     write_badge: "लेखन",
                     scope_tasks_read_title: "कार्य",
@@ -926,15 +1385,14 @@ public class OAuthController {
                     scope_progress_read_desc: "अपने एनालिटिक्स, स्ट्रीक और तैयारी मेट्रिक्स देखें",
                     scope_profile_read_title: "खाता प्रोफ़ाइल",
                     scope_profile_read_desc: "अपनी प्रोफ़ाइल जानकारी और लक्ष्य ट्रैक देखें",
-                    divider_or_password: "या पासवर्ड से साइन इन करें",
                     label_identifier: "ईमेल या यूज़रनेम",
                     placeholder_identifier: "student@example.com",
                     label_password: "पासवर्ड",
-                    btn_authorize: "कनेक्टर अधिकृत करें",
-                    btn_authorizing: "अधिकृत हो रहा है...",
-                    btn_cancel: "रद्द करें",
+                    btn_authorize: "MCP कनेक्टर अधिकृत करें",
+                    btn_authorizing: "कनेक्ट हो रहा है...",
+                    btn_cancel: "अस्वीकार करें",
                     google_verifying: "Google साइन-इन सत्यापित किया जा रहा है...",
-                    trust_note: "OAuth 2.1 • PKCE S256 • एन्क्रिप्टेड टोकन द्वारा सुरक्षित"
+                    trust_note: "OAuth 2.1 • PKCE S256 • एन्क्रिप्टेड MCP टोकन द्वारा सुरक्षित"
                   }
                 };
 
@@ -962,6 +1420,78 @@ public class OAuthController {
                     ident.placeholder = dict.placeholder_identifier;
                   }
                 }
+
+                // Toggle MCP tool schemas view
+                function toggleMcpSchemas() {
+                  const content = document.getElementById('mcp-schemas-content');
+                  const chevron = document.getElementById('mcp-chevron-icon');
+                  if (!content) return;
+                  const isVisible = content.style.display === 'block';
+                  content.style.display = isVisible ? 'none' : 'block';
+                  if (chevron) {
+                    chevron.style.transform = isVisible ? 'rotate(0deg)' : 'rotate(180deg)';
+                  }
+                }
+
+                // Switch between password and Google login
+                function switchAuthTab(tab) {
+                  const panePwd = document.getElementById('pane-password');
+                  const paneGgl = document.getElementById('pane-google');
+                  const tabPwd = document.getElementById('tab-password');
+                  const tabGgl = document.getElementById('tab-google');
+                  const ident = document.getElementById('identifier');
+                  const pwd = document.getElementById('password');
+
+                  if (tab === 'google') {
+                    if (panePwd) panePwd.style.display = 'none';
+                    if (paneGgl) paneGgl.style.display = 'flex';
+                    if (tabPwd) tabPwd.classList.remove('active');
+                    if (tabGgl) tabGgl.classList.add('active');
+                    if (ident) ident.required = false;
+                    if (pwd) pwd.required = false;
+                  } else {
+                    if (panePwd) panePwd.style.display = 'block';
+                    if (paneGgl) paneGgl.style.display = 'none';
+                    if (tabPwd) tabPwd.classList.add('active');
+                    if (tabGgl) tabGgl.classList.remove('active');
+                    if (ident) ident.required = true;
+                    if (pwd) pwd.required = true;
+                  }
+                }
+
+                // Switch account handler
+                function switchAccount() {
+                  const sessionCard = document.getElementById('auth-session-card');
+                  const loginBox = document.getElementById('login-box');
+                  const sessionInput = document.getElementById('session-token-input');
+                  if (sessionCard) sessionCard.style.display = 'none';
+                  if (loginBox) loginBox.style.display = 'block';
+                  if (sessionInput) sessionInput.value = '';
+                  const ident = document.getElementById('identifier');
+                  const pwd = document.getElementById('password');
+                  if (ident) ident.required = true;
+                  if (pwd) pwd.required = true;
+                }
+
+                // Check local storage for PlacePrep web session if unauthenticated
+                (function() {
+                  const isAuth = "{{IS_AUTHENTICATED}}" === "true";
+                  if (!isAuth) {
+                    try {
+                      const localToken = localStorage.getItem('placeprep.token');
+                      const urlParams = new URLSearchParams(window.location.search);
+                      if (localToken && !urlParams.has('session_token')) {
+                        urlParams.set('session_token', localToken);
+                        window.location.search = urlParams.toString();
+                        return;
+                      }
+                    } catch (e) {}
+                    const ident = document.getElementById('identifier');
+                    const pwd = document.getElementById('password');
+                    if (ident) ident.required = true;
+                    if (pwd) pwd.required = true;
+                  }
+                })();
 
                 // Initialize language preference
                 (function() {
@@ -999,7 +1529,15 @@ public class OAuthController {
                 if (authForm && approveBtn) {
                   authForm.addEventListener('submit', function(e) {
                     if (document.activeElement === cancelBtn) return;
-                    if (!authForm.checkValidity()) return;
+
+                    const sessionInput = document.getElementById('session-token-input');
+                    const hasSession = sessionInput && sessionInput.value && sessionInput.value.trim() !== '';
+                    const sessionCard = document.getElementById('auth-session-card');
+                    const isSessionVisible = sessionCard && sessionCard.style.display !== 'none';
+
+                    if (!hasSession && !isSessionVisible) {
+                      if (!authForm.checkValidity()) return;
+                    }
 
                     approveBtn.disabled = true;
                     const dict = i18n[currentLang] || i18n.en;
@@ -1175,18 +1713,20 @@ public class OAuthController {
 
     @PostMapping(value = "/oauth/consent")
     public Object consent(
+            HttpServletRequest request,
             @RequestParam("transaction_id") UUID transactionId,
             @RequestParam("decision") String decision,
             @RequestParam(value = "identifier", required = false) String identifier,
             @RequestParam(value = "password", required = false) String password,
-            @RequestParam(value = "google_credential", required = false) String googleCredential
+            @RequestParam(value = "google_credential", required = false) String googleCredential,
+            @RequestParam(value = "session_token", required = false) String sessionToken
     ) {
         OAuthRepository.Transaction tx;
         try {
             tx = oAuthService.getTransaction(transactionId);
         } catch (Exception e) {
             return ResponseEntity.badRequest().contentType(MediaType.TEXT_HTML)
-                    .body(renderErrorHtml("Authorization Session Expired", "This authorization transaction has expired or is invalid. Please restart the connector authorization in Claude or ChatGPT."));
+                    .body(renderErrorHtml("Authorization Session Expired", "This authorization transaction has expired or is invalid. Please restart the authorization in your AI tool or client."));
         }
 
         if (!"approve".equalsIgnoreCase(decision)) {
@@ -1196,28 +1736,38 @@ public class OAuthController {
             return new RedirectView(url);
         }
 
-        AuthResponse authRes;
-        try {
-            if (googleCredential != null && !googleCredential.isBlank()) {
-                authRes = authService.loginWithGoogle(googleCredential);
-            } else if (identifier != null && !identifier.isBlank() && password != null && !password.isBlank()) {
-                LoginRequest loginReq = new LoginRequest();
-                loginReq.setIdentifier(identifier);
-                loginReq.setPassword(password);
-                authRes = authService.login(loginReq);
-            } else {
-                return ResponseEntity.badRequest().contentType(MediaType.TEXT_HTML)
-                        .body(renderErrorHtml("Credentials Required", "Please sign in with Google or enter your email and password."));
+        UUID userId;
+        String tokenForRedirect = sessionToken;
+
+        User authenticatedUser = resolveAuthenticatedUser(request, sessionToken);
+        if (authenticatedUser != null) {
+            userId = authenticatedUser.getId();
+        } else {
+            AuthResponse authRes;
+            try {
+                if (googleCredential != null && !googleCredential.isBlank()) {
+                    authRes = authService.loginWithGoogle(googleCredential);
+                } else if (identifier != null && !identifier.isBlank() && password != null && !password.isBlank()) {
+                    LoginRequest loginReq = new LoginRequest();
+                    loginReq.setIdentifier(identifier);
+                    loginReq.setPassword(password);
+                    authRes = authService.login(loginReq);
+                } else {
+                    return ResponseEntity.badRequest().contentType(MediaType.TEXT_HTML)
+                            .body(renderErrorHtml("Authentication Required", "Please sign in or select an account to approve authorization."));
+                }
+                userId = authRes.getUser().getId();
+                tokenForRedirect = authRes.getToken();
+            } catch (Exception e) {
+                String msg = e.getMessage() != null ? e.getMessage() : "Invalid credentials";
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).contentType(MediaType.TEXT_HTML)
+                        .body(renderErrorHtml("Authentication Failed", msg + ". Please go back and try again."));
             }
-        } catch (Exception e) {
-            String msg = e.getMessage() != null ? e.getMessage() : "Invalid credentials";
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).contentType(MediaType.TEXT_HTML)
-                    .body(renderErrorHtml("Authentication Failed", msg + ". Please go back and try again."));
         }
 
         try {
-            oAuthService.authenticateTransaction(transactionId, authRes.getUser().getId());
-            Map<String, String> approved = oAuthService.approve(transactionId, authRes.getUser().getId(), true);
+            oAuthService.authenticateTransaction(transactionId, userId);
+            Map<String, String> approved = oAuthService.approve(transactionId, userId, true);
 
             String code = approved.get("code");
             String state = approved.get("state");
@@ -1225,8 +1775,8 @@ public class OAuthController {
             if (state != null) {
                 targetUrl += "&state=" + URLEncoder.encode(state, StandardCharsets.UTF_8);
             }
-            if (tx.redirectUri.startsWith("placeprep://") && authRes.getToken() != null) {
-                targetUrl += "&token=" + URLEncoder.encode(authRes.getToken(), StandardCharsets.UTF_8);
+            if (tx.redirectUri.startsWith("placeprep://") && tokenForRedirect != null) {
+                targetUrl += "&token=" + URLEncoder.encode(tokenForRedirect, StandardCharsets.UTF_8);
             }
 
             return new RedirectView(targetUrl);
@@ -1310,5 +1860,13 @@ public class OAuthController {
 
     private static final String SVG_GENERIC = """
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+        """;
+
+    private static final String SVG_READ_SCOPE = """
+        <svg class="scope-type-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+        """;
+
+    private static final String SVG_WRITE_SCOPE = """
+        <svg class="scope-type-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
         """;
 }

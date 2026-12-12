@@ -168,7 +168,7 @@ public class McpController {
         }
 
         if ("tools/call".equals(method)) {
-            return handleToolCall(id, user, body);
+            return handleToolCall(id, user, principal, body);
         }
 
         if ("ping".equals(method)) {
@@ -471,13 +471,17 @@ public class McpController {
     }
 
     @SuppressWarnings("unchecked")
-    private ResponseEntity<Map<String, Object>> handleToolCall(Object id, User user, Map<String, Object> body) {
+    private ResponseEntity<Map<String, Object>> handleToolCall(Object id, User user, OAuthService.OAuthPrincipal principal, Map<String, Object> body) {
         Map<String, Object> params = (Map<String, Object>) body.get("params");
         if (params == null || !params.containsKey("name")) {
             return ResponseEntity.ok(jsonRpcError(id, -32602, "Missing tool name in params"));
         }
 
         String toolName = (String) params.get("name");
+        if (!hasToolScope(principal, toolName)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(jsonRpcError(id, -32003,
+                    "Insufficient OAuth scope for tool '" + toolName + "'."));
+        }
         Map<String, Object> args = params.containsKey("arguments") && params.get("arguments") instanceof Map
                 ? (Map<String, Object>) params.get("arguments")
                 : Map.of();
@@ -837,6 +841,49 @@ public class McpController {
         } catch (Exception e) {
             return ResponseEntity.ok(jsonRpcToolError(id, "Error executing tool: " + e.getMessage()));
         }
+    }
+
+    private boolean hasToolScope(OAuthService.OAuthPrincipal principal, String toolName) {
+        if (principal == null || principal.scopes == null || principal.scopes.isEmpty()) {
+            return false;
+        }
+        Set<String> normalized = new HashSet<>();
+        for (String s : principal.scopes) {
+            if (s != null) normalized.add(s.trim().toLowerCase());
+        }
+        if (normalized.contains("placeprep:all") || normalized.contains("placeprep.all")) {
+            return true;
+        }
+        return switch (toolName) {
+            case "get_profile" -> normalized.contains("placeprep.profile.read")
+                    || normalized.contains("profile")
+                    || normalized.contains("openid")
+                    || normalized.contains("placeprep:read")
+                    || normalized.contains("read");
+            case "get_tasks", "get_task", "search_tasks" -> normalized.contains("placeprep.tasks.read")
+                    || normalized.contains("placeprep:read")
+                    || normalized.contains("read");
+            case "get_progress_summary", "get_prep_plan", "list_prep_plans", "get_daily_log" ->
+                    normalized.contains("placeprep.progress.read")
+                            || normalized.contains("placeprep.tasks.read")
+                            || normalized.contains("placeprep:read")
+                            || normalized.contains("read");
+            case "get_notification_preferences" -> normalized.contains("placeprep.profile.read")
+                    || normalized.contains("placeprep.notifications.read")
+                    || normalized.contains("placeprep:read")
+                    || normalized.contains("read");
+            case "update_notification_preferences", "send_test_notification" ->
+                    normalized.contains("placeprep.notifications.write")
+                            || normalized.contains("placeprep.tasks.write")
+                            || normalized.contains("placeprep:write")
+                            || normalized.contains("write");
+            case "create_task", "update_task_status", "update_task", "delete_task",
+                    "bulk_delete_tasks", "bulk_complete_tasks", "bulk_update_tasks",
+                    "log_daily_reflection" -> normalized.contains("placeprep.tasks.write")
+                    || normalized.contains("placeprep:write")
+                    || normalized.contains("write");
+            default -> false;
+        };
     }
 
     private Map<String, Object> jsonRpcToolSuccess(Object id, String contentText) {

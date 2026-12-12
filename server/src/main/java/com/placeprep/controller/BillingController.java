@@ -46,10 +46,10 @@ public class BillingController {
 
     @PostMapping("/webhook")
     public ResponseEntity<Map<String, Object>> webhook(
-            @RequestBody(required = false) Map<String, Object> req,
+            @RequestBody(required = false) String rawBody,
             @RequestHeader(value = "x-razorpay-signature", required = false) String signature
     ) {
-        return ResponseEntity.ok(Map.of("success", true, "data", billingService.handleWebhook(req, signature)));
+        return ResponseEntity.ok(Map.of("success", true, "data", billingService.handleWebhookRaw(rawBody, signature)));
     }
 
     @PostMapping("/portal")

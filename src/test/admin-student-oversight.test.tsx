@@ -184,11 +184,12 @@ describe("AdminStudentOversightPanel Destructive-Operation Regression", () => {
   });
 
   it("prevents duplicate submissions by disabling confirm button and displaying pending indicator", async () => {
-    let resolveDelete: (val: any) => void = () => {};
-    const deletePromise = new Promise((resolve) => {
+    type BulkDeleteResult = Awaited<ReturnType<typeof api.deleteCoachStudentsBulk>>;
+    let resolveDelete: (val: BulkDeleteResult) => void = () => {};
+    const deletePromise = new Promise<BulkDeleteResult>((resolve) => {
       resolveDelete = resolve;
     });
-    vi.mocked(api.deleteCoachStudentsBulk).mockReturnValueOnce(deletePromise as any);
+    vi.mocked(api.deleteCoachStudentsBulk).mockReturnValueOnce(deletePromise);
 
     renderPanel();
 

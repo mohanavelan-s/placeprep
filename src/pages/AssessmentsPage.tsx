@@ -868,12 +868,12 @@ export default function AssessmentsPage() {
               <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                 <div>
                   <p className="text-sm uppercase tracking-[0.18em] text-muted-foreground">
-                    {Boolean(currentSession.metadata?.isBaseline || currentSession.assessmentScope === "baseline")
+                    {(currentSession.metadata?.isBaseline || currentSession.assessmentScope === "baseline")
                       ? "Diagnostic Baseline Assessment"
                       : "Current assessment"}
                   </p>
                   <h3 className="mt-2 font-heading text-3xl text-foreground">
-                    {Boolean(currentSession.metadata?.isBaseline || currentSession.assessmentScope === "baseline")
+                    {(currentSession.metadata?.isBaseline || currentSession.assessmentScope === "baseline")
                       ? "Diagnostic Benchmark (Roadmap Calibration)"
                       : currentSession.assessmentType === "mcq"
                         ? "MCQ sprint"
@@ -884,7 +884,7 @@ export default function AssessmentsPage() {
                             : "Short programming"}
                   </h3>
                   <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                    Started {formatDateTime(currentSession.startedAt)} / {currentSession.durationMinutes} total minutes / {Boolean(currentSession.metadata?.isBaseline || currentSession.assessmentScope === "baseline") ? "Diagnostic Baseline scope" : `${currentSession.assessmentScope || "daily"} scope`}
+                    Started {formatDateTime(currentSession.startedAt)} / {currentSession.durationMinutes} total minutes / {(currentSession.metadata?.isBaseline || currentSession.assessmentScope === "baseline") ? "Diagnostic Baseline scope" : `${currentSession.assessmentScope || "daily"} scope`}
                   </p>
                 </div>
 
@@ -984,12 +984,12 @@ export default function AssessmentsPage() {
               <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
                 <div>
                   <p className="text-sm uppercase tracking-[0.18em] text-muted-foreground">
-                    {Boolean(currentSession.metadata?.isBaseline || currentSession.assessmentScope === "baseline")
+                    {(currentSession.metadata?.isBaseline || currentSession.assessmentScope === "baseline")
                       ? "Diagnostic Baseline Complete"
                       : "Latest result"}
                   </p>
                   <h3 className="mt-2 font-heading text-3xl text-foreground">
-                    {Boolean(currentSession.metadata?.isBaseline || currentSession.assessmentScope === "baseline")
+                    {(currentSession.metadata?.isBaseline || currentSession.assessmentScope === "baseline")
                       ? "Roadmap Calibrated to Weak Spots"
                       : "Assessment complete"}
                   </h3>

@@ -61,6 +61,7 @@ public class SecurityConfig {
                                 "/api/auth/login",
                                 "/api/auth/register",
                                 "/api/auth/google",
+                                "/api/invites/preview",
                                 "/api/invites/validate/**",
                                 "/api/billing/status",
                                 "/api/billing/webhook",

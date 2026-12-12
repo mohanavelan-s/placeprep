@@ -30,10 +30,18 @@ public class CodingSubmission {
     private Map<String, Object> analysis = new HashMap<>();
     private Map<String, Object> rubric = new HashMap<>();
     private Double score = 100.0;
+    private String executionMode = "static_analysis";
+    private Boolean isSandboxExecuted = false;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
 
     public CodingSubmission() {}
+
+    public String getExecutionMode() { return executionMode; }
+    public void setExecutionMode(String executionMode) { this.executionMode = executionMode; }
+
+    public Boolean getIsSandboxExecuted() { return isSandboxExecuted; }
+    public void setIsSandboxExecuted(Boolean isSandboxExecuted) { this.isSandboxExecuted = isSandboxExecuted; }
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }

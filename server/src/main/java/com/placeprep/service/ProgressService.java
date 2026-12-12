@@ -19,11 +19,24 @@ public class ProgressService {
     private final ProgressRepository progressRepository;
     private final UserRepository userRepository;
     private final JdbcTemplate jdbcTemplate;
+    private final IntelligenceService intelligenceService;
 
-    public ProgressService(ProgressRepository progressRepository, UserRepository userRepository, JdbcTemplate jdbcTemplate) {
+    @org.springframework.beans.factory.annotation.Autowired
+    public ProgressService(
+            ProgressRepository progressRepository,
+            UserRepository userRepository,
+            JdbcTemplate jdbcTemplate,
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            @org.springframework.context.annotation.Lazy IntelligenceService intelligenceService
+    ) {
         this.progressRepository = progressRepository;
         this.userRepository = userRepository;
         this.jdbcTemplate = jdbcTemplate;
+        this.intelligenceService = intelligenceService;
+    }
+
+    public ProgressService(ProgressRepository progressRepository, UserRepository userRepository, JdbcTemplate jdbcTemplate) {
+        this(progressRepository, userRepository, jdbcTemplate, null);
     }
 
     public Map<String, Object> getSummary(User user) {
@@ -52,20 +65,113 @@ public class ProgressService {
             );
         } catch (Exception ignored) {}
 
+        Integer totalTasks = 0;
+        try {
+            totalTasks = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM tasks WHERE user_id = ?",
+                    Integer.class,
+                    user.getId()
+            );
+        } catch (Exception ignored) {}
+
+        Map<String, Object> intelligence = intelligenceService != null ? intelligenceService.getIntelligenceOverview(user) : null;
+        int evidenceCount = intelligence != null && intelligence.get("totalEvidenceCount") instanceof Number n ? n.intValue() : 0;
+        String confidenceLevel = intelligence != null ? String.valueOf(intelligence.getOrDefault("confidenceLevel", "insufficient")) : "insufficient";
+        String confidenceReason = intelligence != null ? String.valueOf(intelligence.getOrDefault("confidenceReason", "Insufficient assessment data.")) : "";
+
+        // Never inflate readiness from task counts alone when verified evidence is absent
+        if (intelligence != null && evidenceCount > 0 && intelligence.get("readinessScore") instanceof Number num) {
+            readiness = num.doubleValue();
+            try {
+                jdbcTemplate.update("UPDATE users SET readiness_score = ?, updated_at = NOW() WHERE id = ?", readiness, user.getId());
+                user.setReadinessScore(readiness);
+            } catch (Exception ignored) {}
+        } else if (readiness <= 5.0) {
+            try {
+                Double avgAssessmentScore = jdbcTemplate.queryForObject(
+                        "SELECT AVG(score) FROM assessment_sessions WHERE user_id = ? AND status = 'completed'",
+                        Double.class,
+                        user.getId()
+                );
+                if (avgAssessmentScore != null && avgAssessmentScore > 0.0) {
+                    readiness = Math.round(avgAssessmentScore * 10.0) / 10.0;
+                    jdbcTemplate.update("UPDATE users SET readiness_score = ?, updated_at = NOW() WHERE id = ?", readiness, user.getId());
+                    user.setReadinessScore(readiness);
+                } else {
+                    readiness = 0.0;
+                }
+            } catch (Exception ignored) {
+                readiness = 0.0;
+            }
+        }
+
+        Double todayDailyLogsHours = 0.0;
+        try {
+            todayDailyLogsHours = jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(SUM(hours_studied), 0) FROM daily_logs WHERE user_id = ? AND log_date = CURRENT_DATE",
+                    Double.class,
+                    user.getId()
+            );
+        } catch (Exception ignored) {}
+
+        Integer todayPocketMins = 0;
+        try {
+            todayPocketMins = jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(SUM(duration_minutes), 0) FROM power_pocket_sessions WHERE user_id = ? AND status = 'completed' AND DATE(started_at) = CURRENT_DATE",
+                    Integer.class,
+                    user.getId()
+            );
+        } catch (Exception ignored) {}
+
+        double todayHours = (todayDailyLogsHours != null ? todayDailyLogsHours : 0.0)
+                + ((todayPocketMins != null ? todayPocketMins : 0) / 60.0);
+
+        Double allDailyLogsHours = 0.0;
+        try {
+            allDailyLogsHours = jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(SUM(hours_studied), 0) FROM daily_logs WHERE user_id = ?",
+                    Double.class,
+                    user.getId()
+            );
+        } catch (Exception ignored) {}
+
+        Integer allPocketMins = 0;
+        try {
+            allPocketMins = jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(SUM(duration_minutes), 0) FROM power_pocket_sessions WHERE user_id = ? AND status = 'completed'",
+                    Integer.class,
+                    user.getId()
+            );
+        } catch (Exception ignored) {}
+
+        double calculatedTotalHours = (allDailyLogsHours != null ? allDailyLogsHours : 0.0)
+                + ((allPocketMins != null ? allPocketMins : 0) / 60.0);
+
         List<String> strongList = user.getStrongTopics() != null ? user.getStrongTopics() : List.of();
         List<String> weakList = user.getWeakAreas() != null ? user.getWeakAreas() : List.of();
 
-        List<Map<String, Object>> topicStrength = List.of(
-                Map.of("topic", "DSA", "strength", strongList.contains("DSA") ? 85 : 60),
-                Map.of("topic", "Core Subjects", "strength", strongList.contains("Core") ? 80 : 55),
-                Map.of("topic", "System Design & Projects", "strength", strongList.contains("Project") ? 75 : 50)
-        );
+        List<Map<String, Object>> topicStrength = new ArrayList<>();
+        if (intelligence != null && intelligence.get("domains") instanceof List<?> domainList) {
+            for (Object dObj : domainList) {
+                if (dObj instanceof Map<?, ?> dm && dm.get("score") instanceof Number sc) {
+                    topicStrength.add(Map.of(
+                            "topic", String.valueOf(dm.get("label")),
+                            "domain", String.valueOf(dm.get("domain")),
+                            "strength", Math.round(sc.doubleValue()),
+                            "evidenceCount", dm.get("evidenceCount"),
+                            "confidenceLevel", dm.get("confidenceLevel")
+                    ));
+                }
+            }
+        }
 
-        String coachCommand = readiness >= 75
-                ? "Excellent momentum! Focus on advanced algorithmic problems and mock interviews."
+        String coachCommand = evidenceCount == 0 && readiness <= 0.0
+                ? "Complete your baseline diagnostic or solve a practice drill to calibrate readiness."
+                : readiness >= 75
+                ? "Strong verified readiness. Sharpen edge cases with timed mock interviews."
                 : readiness >= 50
-                ? "Good consistency! Strengthen weak topics and complete daily targets."
-                : "Build daily streak. Solve at least 2 fundamental DSA problems today.";
+                ? "Steady progress. Reinforce weak topics and clear due spaced-repetition concepts."
+                : "Focus on foundational accuracy before scaling difficulty.";
 
         // Compute 7-day weekly progress
         List<Map<String, Object>> weeklyProgress = new ArrayList<>();
@@ -114,29 +220,44 @@ public class ProgressService {
             }
         }
 
+        double totalHoursVal = latestOpt.map(ProgressStat::getTotalHours)
+                .filter(h -> h > 0)
+                .orElse(Math.round(calculatedTotalHours * 10.0) / 10.0);
+        int completedTasksVal = totalCompletedTasks != null ? totalCompletedTasks : 0;
+        int totalTasksCount = totalTasks != null ? totalTasks : 0;
+        double execRateVal = totalTasksCount > 0
+                ? Math.round(((double) completedTasksVal / totalTasksCount) * 1000.0) / 10.0
+                : latestOpt.map(ProgressStat::getExecutionRate).orElse(0.0);
+        double consistencyVal = consistency;
+        double readinessVal = readiness;
+
+        @SuppressWarnings("unchecked")
+        List<String> resolvedWeak = intelligence != null && intelligence.get("weakTopics") instanceof List<?> wt && !wt.isEmpty()
+                ? (List<String>) wt : weakList;
+        @SuppressWarnings("unchecked")
+        List<String> resolvedStrong = intelligence != null && intelligence.get("masteredTopics") instanceof List<?> st && !st.isEmpty()
+                ? (List<String>) st : strongList;
+
         Map<String, Object> coachProfile = new HashMap<>();
         coachProfile.put("solvedProblems", user.getSolvedProblems());
-        coachProfile.put("weakTopics", weakList.isEmpty() ? List.of("Dynamic Programming", "System Design") : weakList);
-        coachProfile.put("strongTopics", strongList.isEmpty() ? List.of("Arrays", "Strings") : strongList);
-        coachProfile.put("averageTimePerProblem", user.getAverageTimePerProblem() > 0 ? user.getAverageTimePerProblem() : 25.0);
-        coachProfile.put("consistencyScore", consistency > 0 ? consistency : 65.0);
-        coachProfile.put("streak", streak > 0 ? streak : (latestOpt.map(ProgressStat::getStreak).orElse(1)));
-        coachProfile.put("readinessScore", readiness > 0 ? readiness : 50.0);
+        coachProfile.put("weakTopics", resolvedWeak);
+        coachProfile.put("strongTopics", resolvedStrong);
+        coachProfile.put("averageTimePerProblem", user.getAverageTimePerProblem());
+        coachProfile.put("consistencyScore", consistencyVal);
+        coachProfile.put("streak", streak);
+        coachProfile.put("readinessScore", readinessVal);
+        coachProfile.put("confidenceLevel", confidenceLevel);
+        coachProfile.put("confidenceReason", confidenceReason);
+        coachProfile.put("evidenceCount", evidenceCount);
         coachProfile.put("failedAttempts", user.getFailedAttempts());
         coachProfile.put("mistakeCount", user.getMistakeCount());
-        coachProfile.put("focusArea", !weakList.isEmpty() ? weakList.get(0) : "DSA & Problem Solving");
+        coachProfile.put("focusArea", !resolvedWeak.isEmpty() ? resolvedWeak.get(0) : "Baseline Calibration");
         coachProfile.put("trackedDays", 14);
         coachProfile.put("commandLine", coachCommand);
         coachProfile.put("lastRefreshedAt", OffsetDateTime.now(ZoneOffset.UTC).toString());
 
-        double totalHoursVal = latestOpt.map(ProgressStat::getTotalHours).orElse(12.5);
-        int completedTasksVal = totalCompletedTasks != null ? totalCompletedTasks : 0;
-        double execRateVal = latestOpt.map(ProgressStat::getExecutionRate).orElse(75.0);
-        double consistencyVal = consistency > 0 ? consistency : 65.0;
-        double readinessVal = readiness > 0 ? readiness : 50.0;
-
         Map<String, Object> summary = new HashMap<>();
-        summary.put("streak", streak > 0 ? streak : (latestOpt.map(ProgressStat::getStreak).orElse(1)));
+        summary.put("streak", streak);
         summary.put("bonusStreak", latestOpt.map(ProgressStat::getBonusStreak).orElse(0));
         summary.put("consistencyScore", consistencyVal);
         summary.put("readinessScore", readinessVal);
@@ -151,6 +272,12 @@ public class ProgressService {
         summary.put("coachProfile", coachProfile);
         summary.put("topicStrength", topicStrength);
         summary.put("weeklyProgress", weeklyProgress);
+        summary.put("confidenceLevel", confidenceLevel);
+        summary.put("confidenceReason", confidenceReason);
+        summary.put("evidenceCount", evidenceCount);
+        if (intelligence != null) {
+            summary.put("intelligence", intelligence);
+        }
         summary.put("stat", Map.of(
                 "id", latestOpt.map(p -> p.getId() != null ? p.getId().toString() : UUID.randomUUID().toString()).orElseGet(() -> UUID.randomUUID().toString()),
                 "statDate", LocalDate.now().toString()
@@ -158,7 +285,7 @@ public class ProgressService {
         summary.put("today", Map.of(
                 "date", LocalDate.now().toString(),
                 "tasksCompleted", todayTasks != null ? todayTasks : 0,
-                "hoursLogged", 1.5
+                "hoursLogged", Math.round(todayHours * 10.0) / 10.0
         ));
 
         return summary;

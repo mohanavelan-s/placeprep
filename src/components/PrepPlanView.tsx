@@ -155,8 +155,14 @@ export default function PrepPlanView({ plan }: PrepPlanViewProps) {
           {roadmap.map((week, idx) => {
             const isFirst = idx === 0;
             const isLast = idx === roadmap.length - 1;
-            const goals = (week.goals || ((week as any).goal ? [(week as any).goal, (week as any).milestone].filter(Boolean) : []));
-            const topics = (week.focusTopics || (week as any).topics || []);
+            const legacyWeek = week as typeof week & {
+              goal?: string;
+              milestone?: string;
+              topics?: string[];
+              theme?: string;
+            };
+            const goals = week.goals || (legacyWeek.goal ? [legacyWeek.goal, legacyWeek.milestone].filter((x): x is string => Boolean(x)) : []);
+            const topics = week.focusTopics || legacyWeek.topics || [];
 
             return (
               <motion.div
@@ -199,7 +205,7 @@ export default function PrepPlanView({ plan }: PrepPlanViewProps) {
                     </div>
 
                     <h4 className="mt-2 font-heading text-2xl text-foreground">
-                      {week.title || (week as any).theme || `Week ${week.week} Focus`}
+                      {week.title || legacyWeek.theme || `Week ${week.week} Focus`}
                     </h4>
                   </div>
 

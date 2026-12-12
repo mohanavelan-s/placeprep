@@ -6,7 +6,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.SchedulingConfigurer;
+import org.springframework.scheduling.config.CronTask;
 import org.springframework.scheduling.config.ScheduledTaskRegistrar;
+import org.springframework.scheduling.support.CronTrigger;
+
+import java.time.ZoneId;
 
 @Configuration
 public class NotificationSchedulerConfig implements SchedulingConfigurer {
@@ -18,8 +22,11 @@ public class NotificationSchedulerConfig implements SchedulingConfigurer {
     @Value("${placeprep.notification.scheduler-enabled:true}")
     private boolean schedulerEnabled;
 
-    @Value("${placeprep.notification.cron:0 0 8 * * *}")
+    @Value("${placeprep.notification.cron:0 0 18 * * *}")
     private String rawCron;
+
+    @Value("${placeprep.app.default-timezone:Asia/Calcutta}")
+    private String defaultTimezone;
 
     public NotificationSchedulerConfig(NotificationService notificationService) {
         this.notificationService = notificationService;
@@ -33,18 +40,32 @@ public class NotificationSchedulerConfig implements SchedulingConfigurer {
         }
 
         String normalized = normalizeCron(rawCron);
-        log.info("[notifications] Scheduling daily notification sweep with cron: '{}' (configured raw: '{}')", normalized, rawCron);
+        ZoneId zone = resolveZone(defaultTimezone);
+        log.info("[notifications] Scheduling daily notification sweep with cron '{}' in timezone '{}' (raw: '{}')", normalized, zone, rawCron);
         try {
-            taskRegistrar.addCronTask(notificationService::runDailySweep, normalized);
+            CronTrigger trigger = new CronTrigger(normalized, zone);
+            taskRegistrar.addCronTask(new CronTask(notificationService::runDailySweep, trigger));
         } catch (Exception e) {
-            log.error("[notifications] Failed to schedule with cron '{}': {}. Falling back to default '0 0 8 * * *'", normalized, e.getMessage());
-            taskRegistrar.addCronTask(notificationService::runDailySweep, "0 0 8 * * *");
+            log.error("[notifications] Failed to schedule with cron '{}' and timezone '{}': {}. Falling back to default '0 0 18 * * *' in Asia/Calcutta", normalized, zone, e.getMessage());
+            CronTrigger fallbackTrigger = new CronTrigger("0 0 18 * * *", ZoneId.of("Asia/Calcutta"));
+            taskRegistrar.addCronTask(new CronTask(notificationService::runDailySweep, fallbackTrigger));
+        }
+    }
+
+    public static ZoneId resolveZone(String timezoneStr) {
+        if (timezoneStr == null || timezoneStr.isBlank()) {
+            return ZoneId.of("Asia/Calcutta");
+        }
+        try {
+            return ZoneId.of(timezoneStr.trim());
+        } catch (Exception ex) {
+            return ZoneId.of("Asia/Calcutta");
         }
     }
 
     public static String normalizeCron(String cron) {
         if (cron == null || cron.trim().isEmpty()) {
-            return "0 0 8 * * *";
+            return "0 0 18 * * *";
         }
         String trimmed = cron.trim();
         String[] parts = trimmed.split("\\s+");
@@ -55,6 +76,6 @@ public class NotificationSchedulerConfig implements SchedulingConfigurer {
         if (parts.length == 6) {
             return trimmed;
         }
-        return "0 0 8 * * *";
+        return "0 0 18 * * *";
     }
 }

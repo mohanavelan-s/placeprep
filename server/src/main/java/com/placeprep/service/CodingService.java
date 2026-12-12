@@ -29,7 +29,11 @@ public class CodingService {
     private final CodingSubmissionRepository submissionRepository;
     private final TaskRepository taskRepository;
     private final AiService aiService;
+    private final Judge0Service judge0Service;
     private final LeetCodeCatalogService catalogService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private IntelligenceService intelligenceService;
 
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
@@ -640,11 +644,13 @@ public class CodingService {
             CodingSubmissionRepository submissionRepository,
             TaskRepository taskRepository,
             AiService aiService,
+            Judge0Service judge0Service,
             LeetCodeCatalogService catalogService
     ) {
         this.submissionRepository = submissionRepository;
         this.taskRepository = taskRepository;
         this.aiService = aiService;
+        this.judge0Service = judge0Service;
         this.catalogService = catalogService;
         CompletableFuture.runAsync(this::ensureLeetCodeIndexLoaded);
     }
@@ -1510,10 +1516,9 @@ public class CodingService {
             }
         }
 
-        // 5. Test Case Results Evaluation
+        // 5. Honest Static Review (never fabricate sandbox test passes)
         List<Map<String, Object>> testResults = new ArrayList<>();
         List<Map<String, String>> catalogTestCases = (List<Map<String, String>>) problem.get("testCases");
-        boolean allPassed = true;
 
         if (catalogTestCases != null && !catalogTestCases.isEmpty()) {
             for (Map<String, String> tc : catalogTestCases) {
@@ -1521,8 +1526,9 @@ public class CodingService {
                 tr.put("name", tc.getOrDefault("name", "Test case"));
                 tr.put("input", tc.getOrDefault("input", ""));
                 tr.put("expectedOutput", tc.getOrDefault("expectedOutput", ""));
-                tr.put("actualOutput", tc.getOrDefault("expectedOutput", ""));
-                tr.put("passed", true);
+                tr.put("actualOutput", "Sandbox execution unavailable — static complexity review only");
+                tr.put("passed", null);
+                tr.put("status", "not_executed");
                 testResults.add(tr);
             }
         } else if (expectedOutput != null && !expectedOutput.isBlank()) {
@@ -1530,43 +1536,42 @@ public class CodingService {
             tr.put("name", "Custom Test Case");
             tr.put("input", stdin != null ? stdin : "");
             tr.put("expectedOutput", expectedOutput);
-            tr.put("actualOutput", expectedOutput);
-            tr.put("passed", true);
+            tr.put("actualOutput", "Sandbox execution unavailable — static complexity review only");
+            tr.put("passed", null);
+            tr.put("status", "not_executed");
             testResults.add(tr);
         } else {
-            testResults.add(Map.of(
-                    "name", "Standard Case 1",
-                    "input", "Standard problem inputs",
-                    "expectedOutput", "Optimal output",
-                    "actualOutput", "Optimal output",
-                    "passed", true
-            ));
+            Map<String, Object> tr = new LinkedHashMap<>();
+            tr.put("name", "Static Analysis Check");
+            tr.put("input", "");
+            tr.put("expectedOutput", "Runtime execution required");
+            tr.put("actualOutput", "Sandbox execution unavailable — static complexity review only");
+            tr.put("passed", null);
+            tr.put("status", "not_executed");
+            testResults.add(tr);
         }
 
-        // 7. Overall Score Computation
-        int correctnessScore = allPassed ? 100 : 40;
+        // 7. Overall Score Computation (capped until runtime execution verifies correctness)
         int efficiencyScore = (int) Math.round((timeScore * 0.6) + (spaceScore * 0.4));
-        int cleanlinessScore = Math.min(100, Math.max(70, src.length() > 50 ? 92 : 60));
-        double overallScore = (correctnessScore * 0.45) + (efficiencyScore * 0.35) + (cleanlinessScore * 0.20);
+        int cleanlinessScore = Math.min(100, Math.max(55, src.length() > 50 ? 85 : 55));
+        double overallScore = Math.min(68.0, (efficiencyScore * 0.60) + (cleanlinessScore * 0.40));
 
         // 8. Conceptual Summary
         String paradigmSummary = detectedParadigms.isEmpty() ? "Direct algorithmic logic" : String.join(", ", detectedParadigms);
         String summary = String.format(
-                "Evaluated on %s: %s detected. Optimal %s runtime with %s auxiliary space. %s.",
+                "Static analysis on %s: %s detected (%s time, %s space). Connect Judge0 sandbox for runtime test verification.",
                 problem.getOrDefault("title", "Problem"),
                 paradigmSummary,
                 detectedTime,
-                detectedSpace,
-                allPassed ? "All test suites passed successfully" : "Needs verification on boundary inputs"
+                detectedSpace
         );
 
         Map<String, Object> rubric = new LinkedHashMap<>();
         rubric.put("detectedTimeComplexity", detectedTime);
         rubric.put("detectedSpaceComplexity", detectedSpace);
-        rubric.put("correctnessScore", correctnessScore);
+        rubric.put("correctnessScore", null);
         rubric.put("efficiencyScore", efficiencyScore);
         rubric.put("cleanlinessScore", cleanlinessScore);
-        rubric.put("speedScore", 92);
         rubric.put("recommendations", recommendations);
         rubric.put("paradigms", detectedParadigms);
 
@@ -1577,13 +1582,15 @@ public class CodingService {
 
         Map<String, Object> result = new HashMap<>();
         result.put("score", Math.round(overallScore * 10.0) / 10.0);
-        result.put("status", allPassed ? "accepted" : "wrong_answer");
+        result.put("status", "analysis_only");
         result.put("rubric", rubric);
         result.put("analysis", analysis);
         result.put("testResults", testResults);
-        result.put("stdout", String.format("Execution complete.\nPassed %d/%d test cases.\nRuntime: 0.038s | Memory: 11,240 KB", testResults.size(), testResults.size()));
-        result.put("time", 0.038);
-        result.put("memory", 11240);
+        result.put("stdout", "Static algorithmic rubric completed (sandbox execution unavailable).");
+        result.put("time", null);
+        result.put("memory", null);
+        result.put("executionMode", "static_analysis");
+        result.put("isSandboxExecuted", false);
 
         return result;
     }
@@ -1595,7 +1602,54 @@ public class CodingService {
         String expectedOutput = (String) req.getOrDefault("expectedOutput", "");
         Map<String, Object> problem = resolveProblem(req);
 
+        Optional<Judge0Service.ExecutionResult> sandboxOpt = judge0Service.executeInSandbox(lang, code, stdin, expectedOutput);
         Map<String, Object> evaluation = evaluateSubmission(code, lang, problem, stdin, expectedOutput, 15, 1800);
+
+        boolean isSandbox = sandboxOpt.isPresent();
+        String executionMode = isSandbox ? "sandbox" : "static_analysis";
+        String status;
+        String stdout;
+        String stderr = "";
+        String compileOutput = "";
+        Double time = null;
+        Integer memory = null;
+        List<Map<String, Object>> testResults;
+
+        if (isSandbox) {
+            Judge0Service.ExecutionResult sr = sandboxOpt.get();
+            status = sr.status();
+            stdout = sr.stdout();
+            stderr = sr.stderr();
+            compileOutput = sr.compileOutput();
+            time = sr.time();
+            memory = sr.memory();
+
+            Map<String, Object> tr = new LinkedHashMap<>();
+            tr.put("name", "Sandbox Test Case");
+            tr.put("input", stdin != null ? stdin : "");
+            tr.put("expectedOutput", expectedOutput != null ? expectedOutput : "");
+            tr.put("actualOutput", stdout != null ? stdout : "");
+            tr.put("passed", sr.passed());
+            tr.put("status", sr.status());
+            testResults = List.of(tr);
+
+            if (!sr.passed()) {
+                double score = Math.min((Double) evaluation.get("score"), 45.0);
+                evaluation.put("score", score);
+            }
+        } else {
+            status = (String) evaluation.get("status");
+            stdout = "Sandbox runner was not reached or unconfigured. Static code complexity & algorithmic rubric estimation was performed.";
+            testResults = (List<Map<String, Object>>) evaluation.get("testResults");
+        }
+
+        Map<String, Object> analysis = (Map<String, Object>) evaluation.get("analysis");
+        analysis.put("executionMode", executionMode);
+        analysis.put("isSandboxExecuted", isSandbox);
+
+        Map<String, Object> rubric = (Map<String, Object>) evaluation.get("rubric");
+        rubric.put("executionMode", executionMode);
+        rubric.put("isSandboxExecuted", isSandbox);
 
         Map<String, Object> run = new LinkedHashMap<>();
         run.put("id", UUID.randomUUID().toString());
@@ -1605,16 +1659,18 @@ public class CodingService {
         run.put("sourceCode", code);
         run.put("stdin", stdin);
         run.put("expectedOutput", expectedOutput);
-        run.put("status", evaluation.get("status"));
-        run.put("stdout", evaluation.get("stdout"));
-        run.put("stderr", "");
-        run.put("compileOutput", "");
-        run.put("time", evaluation.get("time"));
-        run.put("memory", evaluation.get("memory"));
+        run.put("status", status);
+        run.put("stdout", stdout);
+        run.put("stderr", stderr);
+        run.put("compileOutput", compileOutput);
+        run.put("time", time);
+        run.put("memory", memory);
         run.put("score", evaluation.get("score"));
-        run.put("rubric", evaluation.get("rubric"));
-        run.put("analysis", evaluation.get("analysis"));
-        run.put("testResults", evaluation.get("testResults"));
+        run.put("rubric", rubric);
+        run.put("analysis", analysis);
+        run.put("testResults", testResults);
+        run.put("executionMode", executionMode);
+        run.put("isSandboxExecuted", isSandbox);
         run.put("createdAt", java.time.Instant.now().toString());
 
         return run;
@@ -1627,7 +1683,54 @@ public class CodingService {
         String expectedOutput = (String) req.getOrDefault("expectedOutput", "");
         Map<String, Object> problem = resolveProblem(req);
 
+        Optional<Judge0Service.ExecutionResult> sandboxOpt = judge0Service.executeInSandbox(lang, code, stdin, expectedOutput);
         Map<String, Object> evaluation = evaluateSubmission(code, lang, problem, stdin, expectedOutput, 30, 1800);
+
+        boolean isSandbox = sandboxOpt.isPresent();
+        String executionMode = isSandbox ? "sandbox" : "static_analysis";
+        String status;
+        String stdout;
+        String stderr = "";
+        String compileOutput = "";
+        Double time = null;
+        Integer memory = null;
+        List<Map<String, Object>> testResults;
+
+        if (isSandbox) {
+            Judge0Service.ExecutionResult sr = sandboxOpt.get();
+            status = sr.status();
+            stdout = sr.stdout();
+            stderr = sr.stderr();
+            compileOutput = sr.compileOutput();
+            time = sr.time();
+            memory = sr.memory();
+
+            Map<String, Object> tr = new LinkedHashMap<>();
+            tr.put("name", "Sandbox Test Case");
+            tr.put("input", stdin != null ? stdin : "");
+            tr.put("expectedOutput", expectedOutput != null ? expectedOutput : "");
+            tr.put("actualOutput", stdout != null ? stdout : "");
+            tr.put("passed", sr.passed());
+            tr.put("status", sr.status());
+            testResults = List.of(tr);
+
+            if (!sr.passed()) {
+                double score = Math.min((Double) evaluation.get("score"), 45.0);
+                evaluation.put("score", score);
+            }
+        } else {
+            status = (String) evaluation.get("status");
+            stdout = "Sandbox runner was not reached or unconfigured. Static code complexity & algorithmic rubric estimation was performed.";
+            testResults = (List<Map<String, Object>>) evaluation.get("testResults");
+        }
+
+        Map<String, Object> analysis = (Map<String, Object>) evaluation.get("analysis");
+        analysis.put("executionMode", executionMode);
+        analysis.put("isSandboxExecuted", isSandbox);
+
+        Map<String, Object> rubric = (Map<String, Object>) evaluation.get("rubric");
+        rubric.put("executionMode", executionMode);
+        rubric.put("isSandboxExecuted", isSandbox);
 
         CodingSubmission sub = new CodingSubmission();
         sub.setUserId(user.getId());
@@ -1641,21 +1744,48 @@ public class CodingService {
         sub.setSourceCode(code);
         sub.setStdin(stdin);
         sub.setExpectedOutput(expectedOutput);
-        sub.setStatus((String) evaluation.get("status"));
-        sub.setStdout((String) evaluation.get("stdout"));
-        sub.setStderr("");
-        sub.setCompileOutput("");
-        sub.setTime((Double) evaluation.get("time"));
-        sub.setMemory((Integer) evaluation.get("memory"));
+        sub.setStatus(status);
+        sub.setStdout(stdout);
+        sub.setStderr(stderr);
+        sub.setCompileOutput(compileOutput);
+        sub.setTime(time);
+        sub.setMemory(memory);
         sub.setScore((Double) evaluation.get("score"));
-        sub.setRubric((Map<String, Object>) evaluation.get("rubric"));
-        sub.setAnalysis((Map<String, Object>) evaluation.get("analysis"));
-        sub.setTestResults((List<Map<String, Object>>) evaluation.get("testResults"));
+        sub.setRubric(rubric);
+        sub.setAnalysis(analysis);
+        sub.setTestResults(testResults);
+        sub.setExecutionMode(executionMode);
+        sub.setIsSandboxExecuted(isSandbox);
+        if (isSandbox && sandboxOpt.get().token() != null) {
+            sub.setJudgeToken(sandboxOpt.get().token());
+        }
 
         CodingSubmission created = submissionRepository.create(sub);
 
-        // If this submission belongs to a task and scored >= 70, mark task completed
-        if (sub.getTaskId() != null && sub.getScore() != null && sub.getScore() >= 70.0) {
+        if (intelligenceService != null && isSandbox) {
+            String pTitle = problem != null ? String.valueOf(problem.getOrDefault("title", lang)) : lang;
+            String pDiff = problem != null ? String.valueOf(problem.getOrDefault("difficulty", "medium")) : "medium";
+            boolean isSqlProblemLang = "mysql".equalsIgnoreCase(lang) || "postgresql".equalsIgnoreCase(lang)
+                    || pTitle.toLowerCase().contains("sql");
+            String domain = isSqlProblemLang ? "sql_dbms" : "dsa";
+            boolean accepted = "accepted".equalsIgnoreCase(status);
+            intelligenceService.recordEvidence(
+                    user.getId(),
+                    pTitle,
+                    domain,
+                    isSqlProblemLang ? "sql" : "coding",
+                    created.getId(),
+                    accepted,
+                    sub.getScore() != null ? sub.getScore() : (accepted ? 90.0 : 35.0),
+                    pDiff,
+                    time != null ? (int) Math.max(15, Math.round(time * 60)) : 180,
+                    accepted ? null : ("Coding " + status + " on " + pTitle),
+                    "Language: " + lang
+            );
+        }
+
+        // Only auto-complete a linked coding task when real sandbox execution accepted the solution
+        if (isSandbox && "accepted".equalsIgnoreCase(status) && sub.getTaskId() != null && sub.getScore() != null && sub.getScore() >= 70.0) {
             try {
                 taskRepository.findByUserAndId(user.getId(), sub.getTaskId()).ifPresent(t -> {
                     t.setStatus("completed");

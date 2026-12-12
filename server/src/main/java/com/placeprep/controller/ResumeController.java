@@ -4,7 +4,10 @@ import com.placeprep.model.Resume;
 import com.placeprep.model.User;
 import com.placeprep.security.CurrentUser;
 import com.placeprep.service.ResumeService;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -62,6 +65,35 @@ public class ResumeController {
     public ResponseEntity<Map<String, Object>> clearHistory(@CurrentUser User user) {
         Map<String, Object> result = resumeService.clearHistory(user);
         return ResponseEntity.ok(Map.of("success", true, "data", result));
+    }
+
+    @GetMapping("/{resumeId}/file")
+    public ResponseEntity<Resource> getResumeFile(
+            @CurrentUser User user,
+            @PathVariable java.util.UUID resumeId
+    ) {
+        ResumeService.ResumeDownload download = resumeService.getResumeFileDownload(user, resumeId);
+        String disposition = (download.isInline() ? "inline" : "attachment") + "; filename=\"" + download.filename() + "\"";
+        var builder = ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition)
+                .contentType(MediaType.parseMediaType(download.contentType()));
+        if (download.contentLength() > 0) {
+            builder.contentLength(download.contentLength());
+        }
+        return builder.body(download.resource());
+    }
+
+    @GetMapping("/latest/file")
+    public ResponseEntity<Resource> getLatestResumeFile(@CurrentUser User user) {
+        ResumeService.ResumeDownload download = resumeService.getLatestResumeFileDownload(user);
+        String disposition = (download.isInline() ? "inline" : "attachment") + "; filename=\"" + download.filename() + "\"";
+        var builder = ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition)
+                .contentType(MediaType.parseMediaType(download.contentType()));
+        if (download.contentLength() > 0) {
+            builder.contentLength(download.contentLength());
+        }
+        return builder.body(download.resource());
     }
 
     @DeleteMapping("/{resumeId}")

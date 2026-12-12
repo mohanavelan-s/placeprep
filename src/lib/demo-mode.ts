@@ -2396,5 +2396,320 @@ export async function handleDemoRequest<T>(path: string, options: { method?: str
   }
 
   if (pathname.endsWith("/history") && method === "DELETE") return { deleted: 0, clearedAt: new Date().toISOString() } as T;
+
+  if (pathname === "/intelligence/overview" && method === "GET") {
+    return {
+      readinessScore: 54,
+      rawDomainMastery: 62,
+      coveragePercent: 42,
+      coveredDomains: 5,
+      totalDomains: 12,
+      totalEvidenceCount: 6,
+      confidenceLevel: "moderate",
+      confidenceReason: "Based on 6 completed demo evidence events across 5 of 12 placement domains.",
+      domains: [
+        { domain: "dsa", label: "Data Structures & Algorithms", weight: 20, score: 68, evidenceCount: 3, confidenceLevel: "moderate", coveredSkills: 3, totalSkills: 5, status: "improving" },
+        { domain: "sql_dbms", label: "SQL & DBMS", weight: 15, score: 76, evidenceCount: 2, confidenceLevel: "moderate", coveredSkills: 2, totalSkills: 3, status: "mastered" },
+        { domain: "os", label: "Operating Systems", weight: 10, score: 45, evidenceCount: 1, confidenceLevel: "low", coveredSkills: 1, totalSkills: 2, status: "weak" },
+        { domain: "oop", label: "Object-Oriented Programming", weight: 10, score: null, evidenceCount: 0, confidenceLevel: "insufficient", coveredSkills: 0, totalSkills: 2, status: "untested" },
+      ],
+      skillGraph: [
+        { skillKey: "arrays_hashing", skillName: "Arrays & Hashing", domain: "dsa", prerequisites: [], prerequisiteBlocked: false, masteryScore: 78, confidenceLevel: "moderate", evidenceCount: 2, accuracyPercent: 80, avgTimeSeconds: 240, difficultyLevel: "medium", status: "mastered", recurringMistakes: [], nextReviewAt: new Date(Date.now() + 86400_000).toISOString() },
+        { skillKey: "trees_graphs", skillName: "Trees & Graphs", domain: "dsa", prerequisites: ["arrays_hashing"], prerequisiteBlocked: false, masteryScore: 52, confidenceLevel: "low", evidenceCount: 1, accuracyPercent: 50, avgTimeSeconds: 420, difficultyLevel: "easy", status: "weak", recurringMistakes: ["Missing base-case cycle guard"], nextReviewAt: new Date().toISOString() },
+      ],
+      weakTopics: ["Trees & Graphs", "Operating Systems"],
+      improvingTopics: ["Data Structures & Algorithms"],
+      masteredTopics: ["SQL & DBMS"],
+      recurringMistakes: ["Missing base-case cycle guard"],
+      dueRevisionCount: 1,
+      recommendedNextAction: {
+        type: "spaced_revision",
+        skillKey: "trees_graphs",
+        title: "Review Trees & Graphs",
+        reason: "Due for spaced repetition after a low-confidence attempt.",
+        route: "progress",
+        estimatedMinutes: 15,
+        impactLabel: "High Impact",
+      },
+    } as T;
+  }
+
+  if (pathname === "/intelligence/revision-queue" && method === "GET") {
+    return {
+      overdue: [],
+      due: [
+        { skillKey: "trees_graphs", skillName: "Trees & Graphs", domain: "dsa", prerequisites: ["arrays_hashing"], prerequisiteBlocked: false, masteryScore: 52, confidenceLevel: "low", evidenceCount: 1, accuracyPercent: 50, avgTimeSeconds: 420, difficultyLevel: "easy", status: "weak", recurringMistakes: ["Missing base-case cycle guard"], nextReviewAt: new Date().toISOString(), queueBucket: "due" },
+      ],
+      reinforcement: [],
+      recentlyMastered: [],
+      dueTotal: 1,
+      shortRevisionSession: { estimatedMinutes: 15, items: [] },
+    } as T;
+  }
+
+  if (pathname === "/intelligence/revision/review" && method === "POST") {
+    return {
+      skillKey: String(body.skillKey || "trees_graphs"),
+      skillName: "Trees & Graphs",
+      domain: "dsa",
+      prerequisites: ["arrays_hashing"],
+      prerequisiteBlocked: false,
+      masteryScore: Number(body.quality || 3) >= 4 ? 72 : 55,
+      confidenceLevel: "moderate",
+      evidenceCount: 2,
+      accuracyPercent: 75,
+      avgTimeSeconds: 200,
+      difficultyLevel: "medium",
+      status: "improving",
+      recurringMistakes: [],
+      nextReviewAt: new Date(Date.now() + 3 * 86400_000).toISOString(),
+    } as T;
+  }
+
+  if (pathname === "/launchpad/applications" && method === "GET") {
+    const apps = (state.demoApplications as Array<Record<string, unknown>>) || [
+      { id: "demo-app-1", companyName: "Microsoft", position: "SDE Intern", stage: "interview", location: "Hyderabad", notes: "Focus on Graph BFS & SQL joins." },
+    ];
+    return {
+      applications: apps,
+      analytics: { total: apps.length, submitted: apps.length, activePipeline: apps.length, offers: 0, responseRate: 100, offerRate: 0, byStage: { interview: apps.length } },
+    } as T;
+  }
+
+  if (pathname === "/launchpad/applications" && method === "POST") {
+    const newApp = {
+      id: `demo-app-${Date.now()}`,
+      companyName: String(body.companyName || "Company"),
+      position: String(body.position || "Software Engineer"),
+      stage: String(body.stage || "applied"),
+      location: body.location ? String(body.location) : "Bengaluru",
+      notes: body.notes ? String(body.notes) : "",
+    };
+    const next = [newApp, ...(((state.demoApplications as Array<Record<string, unknown>>) || []))];
+    updateState((cur) => ({ ...cur, demoApplications: next }));
+    return newApp as T;
+  }
+
+  if (/^\/launchpad\/applications\/[^/]+$/.test(pathname) && method === "PATCH") {
+    const appId = pathname.split("/").pop() || "";
+    const existing = ((state.demoApplications as Array<Record<string, unknown>>) || []);
+    const updatedList = existing.map((a) => (a.id === appId ? { ...a, ...(body as Record<string, unknown>) } : a));
+    updateState((cur) => ({ ...cur, demoApplications: updatedList }));
+    return (updatedList.find((a) => a.id === appId) || { id: appId, companyName: "Microsoft", position: "SDE Intern", ...(body as Record<string, unknown>) }) as T;
+  }
+
+  if (/^\/launchpad\/applications\/[^/]+$/.test(pathname) && method === "DELETE") {
+    const appId = pathname.split("/").pop() || "";
+    const existing = ((state.demoApplications as Array<Record<string, unknown>>) || []);
+    updateState((cur) => ({ ...cur, demoApplications: existing.filter((a) => a.id !== appId) }));
+    return { deleted: true, id: appId } as T;
+  }
+
+  if (pathname === "/launchpad/companies" && method === "GET") {
+    return {
+      tracks: [
+        { companyId: "microsoft", displayName: "Microsoft", assessmentPlatform: "Codility + Interviews", stageCount: 3, roleSkills: ["DSA", "System Design", "SQL"], highFrequencyLeetCodeIds: [1, 20, 143, 206], verifiedDocs: [], provenance: "curated_blueprint", priorityGaps: ["Trees & Graphs"] },
+        { companyId: "standard_sde", displayName: "Standard SDE Blueprint", assessmentPlatform: "Standard Technical Rounds", stageCount: 3, roleSkills: ["DSA", "OOP", "DBMS", "OS"], highFrequencyLeetCodeIds: [1, 53, 121], verifiedDocs: [], provenance: "curated_blueprint", priorityGaps: [] },
+      ],
+      customTrackSupported: true,
+      provenanceNote: "Curated blueprints are grounded in verified company JSON profiles; custom companies use AI-assisted guidance.",
+    } as T;
+  }
+
+  if (pathname.startsWith("/launchpad/companies/") && method === "GET") {
+    const key = decodeURIComponent(pathname.replace("/launchpad/companies/", ""));
+    const isCurated = key.toLowerCase() === "microsoft" || key.toLowerCase() === "standard_sde";
+    return {
+      companyKey: key,
+      displayName: key.toUpperCase(),
+      provenance: isCurated ? "curated_blueprint" : "ai_generated_guidance",
+      provenanceDisclaimer: isCurated
+        ? "Grounded in verified PlacePrep company blueprint."
+        : "AI-generated preparation guidance based on general role patterns; not verified proprietary hiring data.",
+      assessmentPlatform: isCurated ? "Codility / Standard Loop" : "Role-Standard Technical Screening",
+      stages: [
+        { stageId: "oa", name: "Online Assessment", studyAllocationPercent: 40, format: "2 Coding + SQL", rubricTraps: ["Edge-case timeouts"], coreTopics: ["Arrays", "Trees", "SQL"], evidenceRefs: [] },
+        { stageId: "tech", name: "Technical Rounds", studyAllocationPercent: 40, format: "Live DSA + CS Fundamentals", rubricTraps: ["Missing complexity analysis"], coreTopics: ["OOP", "OS", "DBMS"], evidenceRefs: [] },
+      ],
+      roleSkills: ["DSA", "SQL", "OS", "OOP"],
+      highFrequencyLeetCodeIds: [1, 20, 53],
+      verifiedDocs: [],
+      studentWeakTopics: ["Trees & Graphs"],
+      readinessConfidence: "moderate",
+    } as T;
+  }
+
+  if (pathname === "/launchpad/projects" && method === "GET") {
+    return { evaluations: (state.demoProjects as Array<Record<string, unknown>>) || [] } as T;
+  }
+
+  if (pathname === "/launchpad/projects/evaluate" && method === "POST") {
+    const evalItem = {
+      id: `demo-proj-${Date.now()}`,
+      projectTitle: String(body.projectTitle || "PlacePrep Project"),
+      techStack: Array.isArray(body.techStack) ? body.techStack : ["Java", "Spring Boot", "PostgreSQL"],
+      description: String(body.description || ""),
+      repoUrl: body.repoUrl ? String(body.repoUrl) : null,
+      depthScore: 76,
+      impactScore: 72,
+      overallScore: 74,
+      missingDepth: ["Add concrete p95 latency or concurrency benchmark numbers"],
+      suggestedBullets: ["Designed normalized PostgreSQL schema with HikariCP pooling and role-based Spring Security guards."],
+      interviewQuestions: ["How do you isolate tenant rows per authenticated student across REST and MCP calls?"],
+      summary: "Strong functional architecture; add quantifiable throughput or reliability evidence.",
+      aiGenerated: true,
+      createdAt: new Date().toISOString(),
+    };
+    const next = [evalItem, ...(((state.demoProjects as Array<Record<string, unknown>>) || []))];
+    updateState((cur) => ({ ...cur, demoProjects: next }));
+    return evalItem as T;
+  }
+
+  if (/^\/launchpad\/projects\/[^/]+$/.test(pathname) && method === "DELETE") {
+    const projId = pathname.split("/").pop() || "";
+    const existing = ((state.demoProjects as Array<Record<string, unknown>>) || []);
+    updateState((cur) => ({ ...cur, demoProjects: existing.filter((p) => p.id !== projId) }));
+    return { deleted: true, id: projId } as T;
+  }
+
+  if (pathname === "/interview/overview" && method === "GET") {
+    const sessions = (state.demoInterviewSessions as Array<Record<string, unknown>>) || [];
+    return {
+      sessions,
+      completedCount: sessions.filter((s) => s.status === "completed").length,
+      averageScore: sessions.length ? 76 : null,
+      recurringWeaknesses: ["Quantifying time/space complexity upfront"],
+      modes: ["technical", "hr", "coding", "sql", "project", "behavioral"],
+      speechDisclaimer: "Observable pace and word-count metrics only; PlacePrep never infers personality or confidence from audio alone.",
+    } as T;
+  }
+
+  if (pathname === "/interview/sessions" && method === "POST") {
+    const session = {
+      id: `demo-int-${Date.now()}`,
+      mode: String(body.mode || "technical"),
+      targetRole: "Software Engineer",
+      companyName: body.companyName ? String(body.companyName) : null,
+      focusTopic: body.focusTopic ? String(body.focusTopic) : "Core CS & Problem Solving",
+      status: "active",
+      currentQuestionIndex: 0,
+      recurringWeaknesses: [],
+      actionableFeedback: [],
+      startedAt: new Date().toISOString(),
+      turns: [
+        {
+          id: `turn-${Date.now()}`,
+          sessionId: "demo",
+          turnIndex: 0,
+          questionType: "primary",
+          prompt: `Explain a trade-off you made in ${String(body.focusTopic || "your technical system")} and how you verified correctness.`,
+          expectedConcepts: ["Problem statement", "Complexity / latency trade-off", "Verification strategy"],
+        },
+      ],
+    };
+    const next = [session, ...(((state.demoInterviewSessions as Array<Record<string, unknown>>) || []))];
+    updateState((cur) => ({ ...cur, demoInterviewSessions: next }));
+    return session as T;
+  }
+
+  if (/^\/interview\/sessions\/[^/]+\/respond$/.test(pathname) && method === "POST") {
+    const sessionId = pathname.split("/")[3];
+    const evaluation = {
+      technicalCorrectness: 78,
+      explanationClarity: 80,
+      logicalStructure: 74,
+      communication: 79,
+      problemSolving: 75,
+      score: 77,
+      feedback: "Clear problem framing. Strengthen the answer with explicit boundary/failure handling.",
+      gapSummary: "Mention concrete edge cases or benchmark numbers.",
+      followUpQuestion: "What happens if database connections saturate under burst load?",
+      followUpNeeded: false,
+    };
+    const sessions = ((state.demoInterviewSessions as Array<Record<string, unknown>>) || []).map((s) =>
+      s.id === sessionId ? { ...s, overallScore: 77 } : s,
+    );
+    updateState((cur) => ({ ...cur, demoInterviewSessions: sessions }));
+    return {
+      session: sessions.find((s) => s.id === sessionId) || { id: sessionId, mode: "technical", status: "active", recurringWeaknesses: [], actionableFeedback: [], turns: [] },
+      evaluation,
+      followUpTurn: null,
+    } as T;
+  }
+
+  if (/^\/interview\/sessions\/[^/]+\/complete$/.test(pathname) && method === "POST") {
+    const sessionId = pathname.split("/")[3];
+    const sessions = ((state.demoInterviewSessions as Array<Record<string, unknown>>) || []).map((s) =>
+      s.id === sessionId ? { ...s, status: "completed", overallScore: 77, completedAt: new Date().toISOString() } : s,
+    );
+    updateState((cur) => ({ ...cur, demoInterviewSessions: sessions }));
+    return (sessions.find((s) => s.id === sessionId) || { id: sessionId, status: "completed", overallScore: 77, turns: [], recurringWeaknesses: [], actionableFeedback: [] }) as T;
+  }
+
+  if (/^\/interview\/sessions\/[^/]+$/.test(pathname) && method === "DELETE") {
+    const sessionId = pathname.split("/").pop() || "";
+    const existing = ((state.demoInterviewSessions as Array<Record<string, unknown>>) || []);
+    updateState((cur) => ({ ...cur, demoInterviewSessions: existing.filter((s) => s.id !== sessionId) }));
+    return { deleted: true, id: sessionId } as T;
+  }
+
+  if (pathname === "/behavioral/state" && method === "GET") {
+    return ((state.demoBehavioral as Record<string, unknown>) || {
+      commitment: { dailyGoalMinutes: 60, preferredWindow: "evening", intentionIfThen: "After dinner at 8 PM, I will solve 1 revision drill.", focusPreset: "pomodoro_25", customFocusMinutes: 35 },
+      todayFocusMinutes: 25,
+      weeklyFocusMinutes: 140,
+      weeklyGoalMinutes: 300,
+      goalGradientPercent: 47,
+      milestoneMessage: "Steady momentum — 47% toward your weekly commitment.",
+      daysSinceLastActivity: 0,
+      recoveryNeeded: false,
+      recoveryPrompt: null,
+      focusPresets: [
+        { key: "pomodoro_25", label: "Pomodoro 25m", workMinutes: 25, breakMinutes: 5 },
+        { key: "deep_50", label: "Deep Work 50m", workMinutes: 50, breakMinutes: 10 },
+        { key: "revision_15", label: "Quick Revision 15m", workMinutes: 15, breakMinutes: 3 },
+      ],
+      reflections: [],
+    }) as T;
+  }
+
+  if (pathname === "/behavioral/commitment" && method === "PUT") {
+    const nextBeh = {
+      ...(await handleDemoRequest<Record<string, unknown>>("/behavioral/state", { method: "GET" })),
+      commitment: body,
+    };
+    updateState((cur) => ({ ...cur, demoBehavioral: nextBeh }));
+    return nextBeh as T;
+  }
+
+  if (pathname === "/behavioral/recovery/accept" && method === "POST") {
+    const nextBeh = {
+      ...(await handleDemoRequest<Record<string, unknown>>("/behavioral/state", { method: "GET" })),
+      recoveryNeeded: false,
+      recoveryPrompt: null,
+    };
+    updateState((cur) => ({ ...cur, demoBehavioral: nextBeh }));
+    return nextBeh as T;
+  }
+
+  if (pathname === "/behavioral/reflections" && method === "POST") {
+    const curBeh = await handleDemoRequest<Record<string, unknown>>("/behavioral/state", { method: "GET" });
+    const reflection = {
+      id: `demo-refl-${Date.now()}`,
+      weekStart: new Date().toISOString().slice(0, 10),
+      wins: String(body.wins || ""),
+      blockers: String(body.blockers || ""),
+      adjustmentPlan: String(body.adjustmentPlan || ""),
+      confidenceRating: Number(body.confidenceRating || 3),
+      hoursCompleted: 3.5,
+    };
+    const nextBeh = {
+      ...curBeh,
+      reflections: [reflection, ...(((curBeh.reflections as Array<Record<string, unknown>>) || []))],
+    };
+    updateState((cur) => ({ ...cur, demoBehavioral: nextBeh }));
+    return nextBeh as T;
+  }
+
   throw new Error(`Demo mode has no handler for ${method} ${pathname}.`);
 }

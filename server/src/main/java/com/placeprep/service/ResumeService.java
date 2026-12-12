@@ -8,13 +8,21 @@ import com.placeprep.model.User;
 import com.placeprep.repository.ResumeRepository;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URL;
+import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.regex.Matcher;
@@ -29,6 +37,9 @@ public class ResumeService {
     private final StorageService storageService;
     private final AiService aiService;
     private final ObjectMapper objectMapper;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private IntelligenceService intelligenceService;
 
     public ResumeService(
             ResumeRepository resumeRepository,
@@ -440,7 +451,23 @@ public class ResumeService {
         sections.put("_analysis", meta);
         resume.setSections(sections);
 
-        return resumeRepository.createResume(resume);
+        Resume saved = resumeRepository.createResume(resume);
+        if (intelligenceService != null) {
+            intelligenceService.recordEvidence(
+                    user.getId(),
+                    "Resume ATS Clarity & Measurable Impact",
+                    "resume",
+                    "resume",
+                    saved.getId(),
+                    score >= 65.0,
+                    score,
+                    "medium",
+                    60,
+                    missingKw.isEmpty() ? null : ("Missing keywords: " + String.join(", ", missingKw.subList(0, Math.min(3, missingKw.size())))),
+                    summary
+            );
+        }
+        return saved;
     }
 
     @SuppressWarnings("unchecked")
@@ -487,13 +514,38 @@ public class ResumeService {
         Map<String, Object> analysis = analyzeResumeWithAi(resumeText, effectiveRole, jobDescription);
         int jobScore = analysis.get("jobMatchScore") instanceof Number n ? n.intValue() : (analysis.get("score") instanceof Number s ? s.intValue() : 80);
 
-        return Map.of(
-                "jobMatchScore", jobScore,
-                "summary", analysis.getOrDefault("summary", "Resume matched against target job description."),
-                "matchingKeywords", castStringList(analysis.get("matchedKeywords")),
-                "missingKeywords", castStringList(analysis.get("missingKeywords")),
-                "recommendations", castStringList(analysis.get("improvements"))
-        );
+        List<String> matched = castStringList(analysis.get("matchedKeywords"));
+        List<String> missing = castStringList(analysis.get("missingKeywords"));
+        List<String> improvements = castStringList(analysis.get("improvements"));
+        List<String> highlights = castStringList(analysis.get("benchmarkHighlights"));
+
+        if (intelligenceService != null) {
+            intelligenceService.recordEvidence(
+                    user.getId(),
+                    "Resume ATS Clarity & Measurable Impact",
+                    "resume",
+                    "resume",
+                    null,
+                    jobScore >= 65,
+                    jobScore,
+                    "medium",
+                    45,
+                    missing.isEmpty() ? null : ("JD gap: " + String.join(", ", missing.subList(0, Math.min(3, missing.size())))),
+                    String.valueOf(analysis.getOrDefault("summary", "JD match"))
+            );
+        }
+
+        Map<String, Object> match = new LinkedHashMap<>();
+        match.put("atsScore", jobScore);
+        match.put("jobMatchScore", jobScore);
+        match.put("summary", analysis.getOrDefault("summary", "Resume matched against target job description."));
+        match.put("matchedKeywords", matched);
+        match.put("matchingKeywords", matched);
+        match.put("missingKeywords", missing);
+        match.put("benchmarkHighlights", highlights);
+        match.put("recommendations", improvements);
+        match.put("tailoredSuggestions", improvements);
+        return match;
     }
 
     public Map<String, Object> clearHistory(User user) {
@@ -511,5 +563,129 @@ public class ResumeService {
                 "deletedCount", deleted.isPresent() ? 1 : 0,
                 "id", id.toString()
         );
+    }
+
+    public record ResumeDownload(
+            Resource resource,
+            String filename,
+            String contentType,
+            boolean isInline,
+            long contentLength
+    ) {}
+
+    public ResumeDownload getResumeFileDownload(User user, UUID resumeId) {
+        Resume resume = resumeRepository.getByIdAndUser(resumeId, user.getId())
+                .orElseThrow(() -> new AppException("Resume not found or belongs to another user.", HttpStatus.NOT_FOUND));
+        return buildResumeDownload(resume);
+    }
+
+    public ResumeDownload getLatestResumeFileDownload(User user) {
+        Resume resume = resumeRepository.getLatestResume(user.getId())
+                .orElseThrow(() -> new AppException("No resume found for current user.", HttpStatus.NOT_FOUND));
+        return buildResumeDownload(resume);
+    }
+
+    private ResumeDownload buildResumeDownload(Resume resume) {
+        String filename = (resume.getFileName() != null && !resume.getFileName().isBlank())
+                ? resume.getFileName().trim()
+                : "resume.pdf";
+        String lowerName = filename.toLowerCase();
+
+        String contentType = resume.getMimeType();
+        if (contentType == null || contentType.isBlank() || "application/octet-stream".equalsIgnoreCase(contentType)) {
+            if (lowerName.endsWith(".pdf")) {
+                contentType = "application/pdf";
+            } else if (lowerName.endsWith(".txt")) {
+                contentType = "text/plain; charset=utf-8";
+            } else if (lowerName.endsWith(".docx")) {
+                contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+            } else if (lowerName.endsWith(".doc")) {
+                contentType = "application/msword";
+            } else if (lowerName.endsWith(".png")) {
+                contentType = "image/png";
+            } else if (lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg")) {
+                contentType = "image/jpeg";
+            } else {
+                contentType = "application/octet-stream";
+            }
+        }
+
+        boolean isInline = contentType.startsWith("image/")
+                || contentType.equals("application/pdf")
+                || contentType.startsWith("text/")
+                || lowerName.endsWith(".pdf")
+                || lowerName.endsWith(".txt");
+
+        // 1. Try local storage if applicable
+        String secureUrl = resume.getSecureUrl();
+        if (secureUrl != null && (secureUrl.startsWith("/uploads/") || "local".equalsIgnoreCase(resume.getStorageProvider()))) {
+            Path path = storageService.resolveLocalPath(secureUrl);
+            if (path != null && Files.exists(path)) {
+                try {
+                    byte[] bytes = Files.readAllBytes(path);
+                    return new ResumeDownload(new ByteArrayResource(bytes), filename, contentType, isInline, bytes.length);
+                } catch (IOException e) {
+                    System.err.println("[ResumeService] Error reading local resume file: " + e.getMessage());
+                }
+            }
+        }
+
+        // 2. Try remote storage (Cloudinary or HTTP/S)
+        if (secureUrl != null && (secureUrl.startsWith("http://") || secureUrl.startsWith("https://"))) {
+            byte[] remoteBytes = fetchRemoteBytesWithCloudinaryFallback(secureUrl);
+            if (remoteBytes != null && remoteBytes.length > 0) {
+                return new ResumeDownload(new ByteArrayResource(remoteBytes), filename, contentType, isInline, remoteBytes.length);
+            }
+        }
+
+        // 3. Fallback to extracted text if available
+        if (resume.getExtractedText() != null && !resume.getExtractedText().isBlank()) {
+            byte[] textBytes = resume.getExtractedText().getBytes(StandardCharsets.UTF_8);
+            String textFilename = lowerName.endsWith(".txt") ? filename : (filename.replaceAll("\\.[^.]+$", "") + "-extracted.txt");
+            return new ResumeDownload(new ByteArrayResource(textBytes), textFilename, "text/plain; charset=utf-8", true, textBytes.length);
+        }
+
+        throw new AppException("Resume file not found or is no longer accessible on storage.", HttpStatus.NOT_FOUND);
+    }
+
+    private byte[] fetchRemoteBytesWithCloudinaryFallback(String urlString) {
+        byte[] bytes = tryFetchUrl(urlString);
+        if (bytes != null) {
+            return bytes;
+        }
+
+        // If Cloudinary URL failed, try swapping resource types (raw <-> image) in case of auto-upload categorization
+        if (urlString.contains("cloudinary.com")) {
+            if (urlString.contains("/image/upload/")) {
+                String rawUrl = urlString.replace("/image/upload/", "/raw/upload/");
+                bytes = tryFetchUrl(rawUrl);
+                if (bytes != null) return bytes;
+            } else if (urlString.contains("/raw/upload/")) {
+                String imgUrl = urlString.replace("/raw/upload/", "/image/upload/");
+                bytes = tryFetchUrl(imgUrl);
+                if (bytes != null) return bytes;
+            }
+        }
+        return null;
+    }
+
+    private byte[] tryFetchUrl(String urlString) {
+        try {
+            URL url = new URI(urlString).toURL();
+            URLConnection conn = url.openConnection();
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(20000);
+            if (conn instanceof HttpURLConnection http) {
+                int status = http.getResponseCode();
+                if (status < 200 || status >= 300) {
+                    return null;
+                }
+            }
+            try (var in = conn.getInputStream()) {
+                return in.readAllBytes();
+            }
+        } catch (Exception e) {
+            return null;
+        }
     }
 }

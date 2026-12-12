@@ -244,4 +244,15 @@ public class AuthService {
             throw new AppException("Failed to verify Google token: " + e.getMessage(), HttpStatus.UNAUTHORIZED);
         }
     }
+
+    public User getUserFromToken(String token) {
+        if (token == null || token.isBlank()) return null;
+        try {
+            if (!tokenProvider.validateToken(token.trim())) return null;
+            UUID userId = tokenProvider.getUserIdFromToken(token.trim());
+            return userRepository.findById(userId).orElse(null);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
 }

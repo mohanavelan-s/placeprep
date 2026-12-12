@@ -16,6 +16,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.*;
 
 @Service
@@ -166,28 +167,17 @@ public class BillingService {
         String paymentId = (String) req.getOrDefault("paymentId", req.get("razorpay_payment_id"));
         String signature = (String) req.getOrDefault("signature", req.get("razorpay_signature"));
 
-        if (orderId == null || paymentId == null) {
+        if (orderId == null || orderId.isBlank() || paymentId == null || paymentId.isBlank()) {
             throw new AppException("Invalid payment payload.", HttpStatus.BAD_REQUEST);
         }
-
-        if (signature != null && !signature.isBlank() && !keySecret.isBlank()) {
-            try {
-                Mac mac = Mac.getInstance("HmacSHA256");
-                mac.init(new SecretKeySpec(keySecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-                byte[] hash = mac.doFinal((orderId + "|" + paymentId).getBytes(StandardCharsets.UTF_8));
-                StringBuilder hexString = new StringBuilder();
-                for (byte b : hash) {
-                    hexString.append(String.format("%02x", b));
-                }
-                String expected = hexString.toString();
-                if (!expected.equalsIgnoreCase(signature.trim())) {
-                    throw new AppException("Invalid Razorpay payment signature.", HttpStatus.BAD_REQUEST);
-                }
-            } catch (AppException e) {
-                throw e;
-            } catch (Exception e) {
-                throw new AppException("Failed to verify payment signature.", HttpStatus.INTERNAL_SERVER_ERROR);
-            }
+        if (keySecret.isBlank()) {
+            throw new AppException("Razorpay payment verification is not configured on this server.", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        if (signature == null || signature.isBlank()) {
+            throw new AppException("Missing Razorpay payment signature.", HttpStatus.BAD_REQUEST);
+        }
+        if (!verifyHmacSha256Hex(orderId + "|" + paymentId, keySecret, signature.trim())) {
+            throw new AppException("Invalid Razorpay payment signature.", HttpStatus.BAD_REQUEST);
         }
 
         // Upgrade user tier to pro
@@ -201,7 +191,36 @@ public class BillingService {
         );
     }
 
+    public Map<String, Object> handleWebhookRaw(String rawBody, String signature) {
+        if (webhookSecret.isBlank()) {
+            throw new AppException("Razorpay webhook secret is not configured.", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        if (signature == null || signature.isBlank() || rawBody == null || rawBody.isBlank()) {
+            throw new AppException("Missing Razorpay webhook signature or payload.", HttpStatus.UNAUTHORIZED);
+        }
+        if (!verifyHmacSha256Hex(rawBody, webhookSecret, signature.trim())) {
+            throw new AppException("Invalid Razorpay webhook signature.", HttpStatus.UNAUTHORIZED);
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = JsonUtil.fromJson(rawBody, Map.class);
+        return applyVerifiedWebhook(payload);
+    }
+
     public Map<String, Object> handleWebhook(Map<String, Object> payload, String signature) {
+        if (webhookSecret.isBlank()) {
+            throw new AppException("Razorpay webhook secret is not configured.", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        if (signature == null || signature.isBlank() || payload == null) {
+            throw new AppException("Missing Razorpay webhook signature.", HttpStatus.UNAUTHORIZED);
+        }
+        String serialized = JsonUtil.toJson(payload);
+        if (!verifyHmacSha256Hex(serialized, webhookSecret, signature.trim())) {
+            throw new AppException("Invalid Razorpay webhook signature.", HttpStatus.UNAUTHORIZED);
+        }
+        return applyVerifiedWebhook(payload);
+    }
+
+    private Map<String, Object> applyVerifiedWebhook(Map<String, Object> payload) {
         if (payload != null && "payment.captured".equals(payload.get("event"))) {
             Map<?, ?> eventPayload = (Map<?, ?>) payload.get("payload");
             if (eventPayload != null) {
@@ -212,7 +231,7 @@ public class BillingService {
                         Map<?, ?> notes = (Map<?, ?>) entity.get("notes");
                         if (notes != null && notes.get("userId") != null) {
                             try {
-                                UUID userId = UUID.fromString((String) notes.get("userId"));
+                                UUID userId = UUID.fromString(String.valueOf(notes.get("userId")));
                                 jdbcTemplate.update("UPDATE users SET tier = 'pro', updated_at = NOW() WHERE id = ?", userId);
                             } catch (Exception ignored) {
                             }
@@ -222,5 +241,22 @@ public class BillingService {
             }
         }
         return Map.of("received", true);
+    }
+
+    private boolean verifyHmacSha256Hex(String data, String secret, String providedHex) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] hash = mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hexString = new StringBuilder();
+            for (byte b : hash) {
+                hexString.append(String.format("%02x", b));
+            }
+            byte[] expectedBytes = hexString.toString().toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
+            byte[] providedBytes = providedHex.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
+            return MessageDigest.isEqual(expectedBytes, providedBytes);
+        } catch (Exception e) {
+            throw new AppException("Failed to verify Razorpay signature.", HttpStatus.INTERNAL_SERVER_ERROR);
+        }
     }
 }

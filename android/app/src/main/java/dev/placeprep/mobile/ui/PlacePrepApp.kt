@@ -1263,31 +1263,9 @@ fun PlacePrepApp(
                     }
                 }
             } else {
-                WorkspaceScreen(
+                dev.placeprep.mobile.ui.app.PlacePrepWorkspaceHost(
+                    viewModel = viewModel,
                     state = state,
-                    onRefresh = viewModel::refreshWorkspace,
-                    onSwitchTab = viewModel::switchTab,
-                    onToggleTask = viewModel::toggleTaskStatus,
-                    onCreateTask = viewModel::createTask,
-                    onUpdateTask = viewModel::updateTaskDetails,
-                    onDeleteTask = viewModel::deleteTask,
-                    onGeneratePlan = viewModel::generatePrepPlan,
-                    onEngagePowerPocket = { viewModel.engagePowerPocket() },
-                    onStartFocusForTask = viewModel::engagePowerPocketForTask,
-                    onEndPowerPocket = viewModel::endPowerPocket,
-                    onSendMentorMessage = viewModel::sendMentorMessage,
-                    onClearMentorHistory = viewModel::clearMentorHistory,
-                    onSubmitAssessment = viewModel::submitAssessment,
-                    onApplyPlanUpdate = viewModel::applyAssessmentPlanUpdate,
-                    onStartBaselineAssessment = viewModel::startOrResumeBaselineAssessment,
-                    onSendTestNotification = viewModel::sendTestNotification,
-                    onToggleNotification = viewModel::toggleNotificationPreference,
-                    onSetLanguage = viewModel::setLanguage,
-                    onLogout = viewModel::logout,
-                    onClearInfo = viewModel::clearInfoMessage,
-                    onClearError = viewModel::clearErrorMessage,
-                    onApproveActionProposal = viewModel::approveAndExecuteAction,
-                    onDismissActionProposal = viewModel::dismissActionProposal,
                 )
             }
         }
@@ -1656,6 +1634,7 @@ private fun WorkspaceScreen(
                             onSetLanguage = onSetLanguage,
                             onLogout = onLogout,
                         )
+                        else -> Unit
                     }
                 }
             }

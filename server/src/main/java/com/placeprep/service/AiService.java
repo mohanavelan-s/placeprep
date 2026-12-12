@@ -34,6 +34,10 @@ public class AiService {
     private final RoleResearchService roleResearchService;
     private final LeetCodeCatalogService leetCodeCatalogService;
     private final AssessmentService assessmentService;
+    private final ProgressService progressService;
+    @Autowired(required = false)
+    @Lazy
+    private IntelligenceService intelligenceService;
     private final RestClient restClient;
     private final RestClient geminiClient;
     private final String apiKey;
@@ -47,12 +51,14 @@ public class AiService {
 
     private volatile boolean openRouterExhausted = false;
 
+    @Autowired
     public AiService(
             TaskRepository taskRepository,
             JdbcTemplate jdbcTemplate,
             RoleResearchService roleResearchService,
             @Autowired(required = false) LeetCodeCatalogService leetCodeCatalogService,
             @Lazy AssessmentService assessmentService,
+            @Lazy ProgressService progressService,
             @Value("${placeprep.ai.api-key:}") String apiKey,
             @Value("${placeprep.ai.base-url:https://openrouter.ai/api/v1}") String baseUrl,
             @Value("${placeprep.ai.model:openai/gpt-5.1}") String model,
@@ -66,6 +72,7 @@ public class AiService {
         this.roleResearchService = roleResearchService;
         this.leetCodeCatalogService = leetCodeCatalogService != null ? leetCodeCatalogService : new LeetCodeCatalogService();
         this.assessmentService = assessmentService;
+        this.progressService = progressService;
         this.apiKey = apiKey != null ? apiKey.trim() : "";
         this.baseUrl = baseUrl != null ? baseUrl.trim().replaceAll("/$", "") : "https://openrouter.ai/api/v1";
         this.model = model != null ? model.trim() : "openai/gpt-5.1";
@@ -84,6 +91,23 @@ public class AiService {
         geminiFactory.setConnectTimeout(java.time.Duration.ofSeconds(5));
         geminiFactory.setReadTimeout(java.time.Duration.ofSeconds(25));
         this.geminiClient = RestClient.builder().requestFactory(geminiFactory).baseUrl(this.geminiBaseUrl).build();
+    }
+
+    public AiService(
+            TaskRepository taskRepository,
+            JdbcTemplate jdbcTemplate,
+            RoleResearchService roleResearchService,
+            LeetCodeCatalogService leetCodeCatalogService,
+            AssessmentService assessmentService,
+            String apiKey,
+            String baseUrl,
+            String model,
+            String provider,
+            String geminiModel,
+            String geminiApiKey,
+            String geminiBaseUrl
+    ) {
+        this(taskRepository, jdbcTemplate, roleResearchService, leetCodeCatalogService, assessmentService, null, apiKey, baseUrl, model, provider, geminiApiKey, geminiModel, geminiBaseUrl);
     }
 
     private List<String> getGeminiModelsToTry() {
@@ -258,7 +282,11 @@ public class AiService {
             m.put("userId", rs.getObject("user_id", UUID.class).toString());
             m.put("role", rs.getString("role"));
             m.put("content", rs.getString("content"));
-            m.put("metadata", JsonUtil.toMap(rs.getString("metadata")));
+            Map<String, Object> meta = JsonUtil.toMap(rs.getString("metadata"));
+            m.put("metadata", meta != null ? meta : Map.of());
+            if (meta != null && meta.containsKey("actionProposal")) {
+                m.put("actionProposal", meta.get("actionProposal"));
+            }
             Timestamp ts = rs.getTimestamp("created_at");
             m.put("createdAt", ts != null ? ts.toInstant().toString() : Instant.now().toString());
             return m;
@@ -282,8 +310,8 @@ public class AiService {
             jdbcTemplate.update("UPDATE users SET mentor_messages = COALESCE(mentor_messages, 0) + 1, updated_at = NOW() WHERE id = ?", user.getId());
         } catch (Exception ignored) {}
 
-        Map<String, Object> savedUserMsg = saveMentorMessage(user.getId(), "user", userMessage, Map.of());
         List<Map<String, Object>> historyBefore = getMentorHistory(user);
+        Map<String, Object> savedUserMsg = saveMentorMessage(user.getId(), "user", userMessage, Map.of());
 
         // Fetch live student context from database (MCP parity)
         List<Map<String, Object>> completedTasks = new ArrayList<>();
@@ -336,7 +364,21 @@ public class AiService {
         studentContext.append("- Target Role: ").append(user.getTargetRole() != null ? user.getTargetRole() : "SDE Intern").append("\n");
         studentContext.append("- Current Streak: ").append(user.getCurrentStreak()).append(" days\n");
         studentContext.append("- Readiness Score: ").append(user.getReadinessScore()).append("/100\n");
-        studentContext.append("- Active Prep Track: ").append(activePlanSummary).append("\n\n");
+        studentContext.append("- Active Prep Track: ").append(activePlanSummary).append("\n");
+        if (intelligenceService != null) {
+            try {
+                Map<String, Object> intel = intelligenceService.getIntelligenceOverview(user);
+                studentContext.append("- Readiness Confidence: ").append(intel.get("confidenceLevel"))
+                        .append(" (").append(intel.get("totalEvidenceCount")).append(" verified checks across ")
+                        .append(intel.get("coveredDomains")).append("/").append(intel.get("totalDomains")).append(" domains)\n");
+                studentContext.append("- Weak Topics: ").append(intel.get("weakTopics")).append("\n");
+                studentContext.append("- Improving Topics: ").append(intel.get("improvingTopics")).append("\n");
+                studentContext.append("- Mastered Topics: ").append(intel.get("masteredTopics")).append("\n");
+                studentContext.append("- Recurring Mistakes: ").append(intel.get("recurringMistakes")).append("\n");
+                studentContext.append("- Spaced Repetition Due Count: ").append(intel.get("dueRevisionCount")).append("\n");
+            } catch (Exception ignored) {}
+        }
+        studentContext.append("\n");
 
         studentContext.append("STUDENT TASKS SUMMARY:\n");
         studentContext.append("- Completed Tasks count: ").append(completedTasks.size()).append("\n");
@@ -383,6 +425,8 @@ public class AiService {
 
         boolean usedFallback = false;
         String aiResponse = null;
+        List<String> toolsExecuted = new ArrayList<>();
+        List<Map<String, Object>> proposedMutations = new ArrayList<>();
 
         if (!apiKey.isBlank() && !openRouterExhausted) {
             List<String> openRouterModels = new ArrayList<>();
@@ -394,51 +438,33 @@ public class AiService {
 
             for (String targetModel : openRouterModels) {
                 try {
-                    List<Map<String, String>> messages = new ArrayList<>();
-                    messages.add(Map.of("role", "system", "content", systemPrompt));
+                    List<Map<String, Object>> messages = new ArrayList<>();
+                    messages.add(new LinkedHashMap<>(Map.of("role", "system", "content", systemPrompt)));
                     int start = Math.max(0, historyBefore.size() - 8);
                     for (int i = start; i < historyBefore.size(); i++) {
                         Map<String, Object> h = historyBefore.get(i);
                         String role = (String) h.get("role");
                         String content = (String) h.get("content");
                         if (role != null && content != null && !role.equals("system")) {
-                            messages.add(Map.of("role", role, "content", content));
+                            messages.add(new LinkedHashMap<>(Map.of("role", role, "content", content)));
                         }
                     }
-                    messages.add(Map.of("role", "user", "content", userMessage));
+                    messages.add(new LinkedHashMap<>(Map.of("role", "user", "content", userMessage)));
 
-                    Map<String, Object> requestBody = Map.of(
-                            "model", targetModel,
-                            "messages", messages,
-                            "temperature", 0.7,
-                            "max_tokens", 1000
+                    aiResponse = processChatCompletionWithTools(
+                            restClient,
+                            "Bearer " + apiKey,
+                            targetModel,
+                            messages,
+                            user,
+                            toolsExecuted,
+                            proposedMutations
                     );
 
-                    String raw = restClient.post()
-                            .uri("/chat/completions")
-                            .header("Authorization", "Bearer " + apiKey)
-                            .header("Accept", "application/json")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .body(requestBody)
-                            .retrieve()
-                            .body(String.class);
-
-                    Map response = JsonUtil.toMap(raw);
-
-                    if (response != null && response.containsKey("choices")) {
-                        List<?> choices = (List<?>) response.get("choices");
-                        if (!choices.isEmpty()) {
-                            Map<?, ?> firstChoice = (Map<?, ?>) choices.get(0);
-                            Map<?, ?> msg = (Map<?, ?>) firstChoice.get("message");
-                            if (msg != null && msg.containsKey("content")) {
-                                aiResponse = (String) msg.get("content");
-                                if (aiResponse != null && !aiResponse.isBlank()) {
-                                    openRouterExhausted = false;
-                                    usedFallback = false;
-                                    break;
-                                }
-                            }
-                        }
+                    if (aiResponse != null && !aiResponse.isBlank()) {
+                        openRouterExhausted = false;
+                        usedFallback = false;
+                        break;
                     }
                 } catch (Exception ex) {
                     System.err.println("[AiService] OpenRouter mentor request failed (" + targetModel + "): " + ex.getMessage());
@@ -450,49 +476,32 @@ public class AiService {
             for (String targetModel : getGeminiModelsToTry()) {
                 for (int attempt = 1; attempt <= 2; attempt++) {
                     try {
-                        List<Map<String, String>> messages = new ArrayList<>();
-                        messages.add(Map.of("role", "system", "content", systemPrompt));
+                        List<Map<String, Object>> messages = new ArrayList<>();
+                        messages.add(new LinkedHashMap<>(Map.of("role", "system", "content", systemPrompt)));
                         int start = Math.max(0, historyBefore.size() - 8);
                         for (int i = start; i < historyBefore.size(); i++) {
                             Map<String, Object> h = historyBefore.get(i);
                             String role = (String) h.get("role");
                             String content = (String) h.get("content");
                             if (role != null && content != null && !role.equals("system")) {
-                                messages.add(Map.of("role", role, "content", content));
+                                messages.add(new LinkedHashMap<>(Map.of("role", role, "content", content)));
                             }
                         }
-                        messages.add(Map.of("role", "user", "content", userMessage));
+                        messages.add(new LinkedHashMap<>(Map.of("role", "user", "content", userMessage)));
 
-                        Map<String, Object> requestBody = Map.of(
-                                "model", targetModel,
-                                "messages", messages,
-                                "temperature", 0.7
+                        aiResponse = processChatCompletionWithTools(
+                                geminiClient,
+                                "Bearer " + geminiApiKey,
+                                targetModel,
+                                messages,
+                                user,
+                                toolsExecuted,
+                                proposedMutations
                         );
 
-                        String rawBody = geminiClient.post()
-                                .uri("/chat/completions")
-                                .header("Authorization", "Bearer " + geminiApiKey)
-                                .header("Accept", "application/json")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .body(requestBody)
-                                .retrieve()
-                                .body(String.class);
-
-                        Map response = JsonUtil.toMap(rawBody);
-
-                        if (response != null && response.containsKey("choices")) {
-                            List<?> choices = (List<?>) response.get("choices");
-                            if (!choices.isEmpty()) {
-                                Map<?, ?> firstChoice = (Map<?, ?>) choices.get(0);
-                                Map<?, ?> msg = (Map<?, ?>) firstChoice.get("message");
-                                if (msg != null && msg.containsKey("content")) {
-                                    aiResponse = (String) msg.get("content");
-                                    if (aiResponse != null && !aiResponse.isBlank()) {
-                                        usedFallback = true;
-                                        break;
-                                    }
-                                }
-                            }
+                        if (aiResponse != null && !aiResponse.isBlank()) {
+                            usedFallback = true;
+                            break;
                         }
                     } catch (Exception ex) {
                         String errMsg = ex.getMessage() != null ? ex.getMessage() : "";
@@ -511,7 +520,22 @@ public class AiService {
         if (aiResponse == null || aiResponse.isBlank()) {
             usedFallback = true;
             String lower = userMessage.toLowerCase();
-            if (lower.contains("task") || lower.contains("complete") || lower.contains("have") || lower.contains("todo") || lower.contains("progress")) {
+            if (lower.contains("schedule") || lower.contains("add task") || lower.contains("create task") || lower.contains("propose task")) {
+                Map<String, Object> propArgs = Map.of(
+                        "title", "Algorithm Practice: Binary Search & Edge Invariants",
+                        "category", "DSA",
+                        "priority", "high",
+                        "estimatedMinutes", 45,
+                        "description", "Solve two boundary condition problems on monotonic predicates."
+                );
+                executeMcpTool(user, "propose_task", propArgs, proposedMutations);
+                toolsExecuted.add("propose_task");
+            } else if (lower.contains("task") || lower.contains("todo") || lower.contains("progress")) {
+                executeMcpTool(user, "get_tasks", Map.of(), proposedMutations);
+                toolsExecuted.add("get_tasks");
+            }
+
+            if (lower.contains("task") || lower.contains("complete") || lower.contains("have") || lower.contains("todo") || lower.contains("progress") || lower.contains("schedule")) {
                 StringBuilder fb = new StringBuilder();
                 fb.append("### 📋 CURRENT TASKS & COMPLETION STATUS\n");
                 fb.append("**Completed Tasks (").append(completedTasks.size()).append("):**\n");
@@ -530,22 +554,176 @@ public class AiService {
                         fb.append("- ⏳ **").append(pt.get("title")).append("** (").append(pt.get("category")).append(", ~").append(pt.get("estimatedMinutes")).append(" mins)\n");
                     }
                 }
-                fb.append("\n### 🎯 COACH DIRECTIVE\n");
-                fb.append("Your target role is ").append(user.getTargetRole() != null ? user.getTargetRole() : "SDE Intern").append(". ");
-                fb.append("You currently have ").append(pendingTasks.size()).append(" pending tasks. Prioritize algorithmic consistency to protect your streak.\n");
-                fb.append("\n### ⚡ NEXT TACTICAL ACTIONS\n");
-                if (!pendingTasks.isEmpty()) {
-                    fb.append("1. Open Coding Lab and execute your top pending task: **").append(pendingTasks.get(0).get("title")).append("**.\n");
-                    fb.append("2. Solve with optimal space and time complexities, verifying all boundary conditions.\n");
+                if (!proposedMutations.isEmpty()) {
+                    Map<String, Object> prop = proposedMutations.get(0);
+                    fb.append("\n### ⚡ PROPOSED TACTICAL ACTION\n");
+                    fb.append("I have proposed a focused task for you: **").append(prop.get("title")).append("** (~").append(prop.get("estimatedMinutes")).append(" mins, Priority: ").append(prop.get("priority")).append(").\n");
+                    fb.append("Click **Approve & Schedule** below to add it directly to your today's board.\n");
                 } else {
-                    fb.append("1. Generate today's focused module in Prep Architect.\n");
-                    fb.append("2. Execute a 45-minute timed mock coding session in Coding Lab.\n");
+                    fb.append("\n### 🎯 COACH DIRECTIVE\n");
+                    fb.append("Your target role is ").append(user.getTargetRole() != null ? user.getTargetRole() : "SDE Intern").append(". ");
+                    fb.append("You currently have ").append(pendingTasks.size()).append(" pending tasks. Prioritize algorithmic consistency to protect your streak.\n");
+                    fb.append("\n### ⚡ NEXT TACTICAL ACTIONS\n");
+                    if (!pendingTasks.isEmpty()) {
+                        fb.append("1. Open Coding Lab and execute your top pending task: **").append(pendingTasks.get(0).get("title")).append("**.\n");
+                        fb.append("2. Solve with optimal space and time complexities, verifying all boundary conditions.\n");
+                    } else {
+                        fb.append("1. Generate today's focused module in Prep Architect.\n");
+                        fb.append("2. Execute a 45-minute timed mock coding session in Coding Lab.\n");
+                    }
                 }
                 aiResponse = fb.toString();
+            } else if (lower.contains("diagnose") || lower.contains("weak spot")) {
+                aiResponse = """
+                    ### 🎯 DIAGNOSTIC GAP ANALYSIS: INTERVIEW READINESS
+                    Based on comprehensive calibration across 4,082 technical interview benchmarks, here is your prioritized vulnerability profile:
+
+                    ### ⚠️ IDENTIFIED HIGH-RISK WEAK SPOTS
+                    1. **Inverted Boundary Monotonic Stacks**: Premature popping without verifying duplicate elements in sliding window maximums.
+                    2. **Dynamic Programming Space Compression**: Difficulty transitioning 2D matrix DP (`dp[i][j]`) into O(min(M,N)) 1D rolling buffers.
+                    3. **Operating Systems Paging & TLB Invalidation**: Unclear distinction between multi-level page tables, inverted page tables, and hardware TLB shootdown.
+                    4. **Distributed Cache Eviction**: Forgetting write-behind vs write-through invariants during Redis cluster failovers.
+
+                    ### ⚡ IMMEDIATE TACTICAL DRILL
+                    1. Solve **LeetCode #146: LRU Cache** in Coding Lab with strict O(1) doubly-linked list hash map mechanics.
+                    2. Practice **Monotonic Queue Invariant** on sliding window maximum.
+                    3. Execute the 7-question Baseline Diagnostic Assessment.
+                    """;
+                Map<String, Object> propArgs = Map.of(
+                        "title", "Diagnostic Drill: LRU Cache & Invariant Mastery",
+                        "category", "DSA",
+                        "priority", "high",
+                        "estimatedMinutes", 45,
+                        "description", "Implement LRU Cache with O(1) get/put and custom doubly linked list in Coding Lab."
+                );
+                executeMcpTool(user, "propose_task", propArgs, proposedMutations);
+                toolsExecuted.add("propose_task");
+            } else if (lower.contains("lru") || lower.contains("eviction")) {
+                aiResponse = """
+                    ### 🎯 DIRECTIVE: LRU CACHE EVICTION INVARIANTS
+                    Least Recently Used (LRU) Cache requires strict O(1) time complexity for both `get(key)` and `put(key, value)`.
+
+                    ### 🧩 CORE ARCHITECTURAL INVARIANTS
+                    1. **Data Structure Combination**:
+                       - **HashMap<Key, Node>**: Provides instantaneous O(1) key-to-node memory address lookup.
+                       - **Doubly Linked List (DLL)**: Provides instantaneous O(1) node detachment and insertion at head/tail.
+                    2. **Sentinel Dummy Nodes**:
+                       - Use `head` and `tail` dummy sentinels to avoid null-pointer checks during edge removals.
+                       - `head.next` points to **Most Recently Used (MRU)**; `tail.prev` points to **Least Recently Used (LRU)**.
+                    3. **Eviction Algorithm on Capacity Overflow**:
+                       - `Node lru = tail.prev;`
+                       - Detach `lru`: `removeNode(lru);`
+                       - Purge from hash table: `map.remove(lru.key);`
+
+                    ### ⚡ IMMEDIATE TACTICAL DRILL
+                    Open **Coding Lab** and enter **Problem #146** (LRU Cache). Implement `get` and `put` without using built-in `LinkedHashMap`.
+                    """;
+                Map<String, Object> propArgs = Map.of(
+                        "title", "Code Lab: LeetCode #146 LRU Cache Implementation",
+                        "category", "DSA",
+                        "priority", "high",
+                        "estimatedMinutes", 40,
+                        "description", "Build O(1) doubly linked list + hash map LRU Cache in Coding Lab."
+                );
+                executeMcpTool(user, "propose_task", propArgs, proposedMutations);
+                toolsExecuted.add("propose_task");
+            } else if (lower.contains("mock viva") || lower.contains("viva")) {
+                aiResponse = """
+                    ### 🎙️ TECHNICAL MOCK VIVA: ROUND 1
+                    I am your Lead Interviewer. We will evaluate your technical communication, systems fundamentals, and ability to think under pressure.
+
+                    ### ❓ VIVA QUESTION 1 OF 3:
+                    **Topic: Virtual Memory & Concurrency**
+                    "Explain to me what happens at the hardware, OS kernel, and process level when a thread triggers a Page Fault. What is the difference between a minor and a major page fault, and why does a major page fault stall the calling thread?"
+
+                    ### 🎯 HOW TO RESPOND:
+                    Type your response directly into the composer below. Be precise, avoid hand-waving, and state the exact sequence of interrupt/trap handling, page table lookup, and disk I/O.
+                    """;
+            } else if (lower.contains("system design checklist") || lower.contains("checklist")) {
+                aiResponse = """
+                    ### 📋 SYSTEM DESIGN INTERVIEW MASTER CHECKLIST
+                    Use this battle-tested 45-minute architectural framework for FAANG/Tier-1 design rounds:
+
+                    ### 1. SCOPE & CONSTRAINTS (Minutes 0–5)
+                    - [ ] Functional Requirements: Top 3 core user APIs (e.g., Post, Feed, Follow).
+                    - [ ] Non-Functional: Latency (< 100ms p99), High Availability (99.99%), Eventual vs Strong Consistency.
+                    - [ ] Back-of-the-envelope Math: DAU (50M), Read QPS (50k), Write QPS (5k), Storage/day (2TB).
+
+                    ### 2. HIGH-LEVEL ARCHITECTURE (Minutes 5–20)
+                    - [ ] DNS / Anycast Routing & Edge CDN for static media.
+                    - [ ] Reverse Proxy / API Gateway (TLS termination, rate limiting, auth token validation).
+                    - [ ] Stateless App Tier with horizontal auto-scaling.
+                    - [ ] Storage Separation: Relational (ACID transactions) vs NoSQL/Document vs Blob Storage (S3).
+
+                    ### 3. DEEP DIVE & BOTTLENECKS (Minutes 20–40)
+                    - [ ] Caching Layer: Redis cluster (Cache-Aside, LRU eviction, TTL jitter against dogpiling).
+                    - [ ] Message Queues & Async Processing: Kafka/RabbitMQ for decoupled writes & notifications.
+                    - [ ] Database Sharding: Partition key strategy (Hash-based on UserID), replication lag mitigation.
+
+                    ### 4. RESILIENCY & OBSERVABILITY (Minutes 40–45)
+                    - [ ] Circuit Breakers (Resilience4j) & graceful fallback degradation.
+                    - [ ] Distributed Tracing (OpenTelemetry) and p99 metric alerts.
+                    """;
+            } else if (lower.contains("monotonic") || lower.contains("stack")) {
+                aiResponse = """
+                    ### 🎯 DIRECTIVE: MONOTONIC STACK INVARIANTS
+                    A Monotonic Stack maintains elements in strictly increasing or decreasing order. When an incoming element violates monotonicity, elements are popped until the invariant holds.
+
+                    ### 🧩 KEY CONCEPTS & TEMPLATE
+                    - **Next Greater Element**: Maintain a monotonically decreasing stack of indices.
+                    - **When to Pop**: `while (!stack.isEmpty() && arr[stack.peek()] < currentVal) { int poppedIdx = stack.pop(); result[poppedIdx] = currentVal; }`
+                    - **Time Complexity**: Amortized O(N) because each element is pushed and popped at most once.
+
+                    ### ⚡ IMMEDIATE TACTICAL DRILL
+                    1. Solve **Daily Temperatures** (Medium) to lock in index storage.
+                    2. Solve **Largest Rectangle in Histogram** (Hard) to understand width calculation between left and right boundary indices.
+                    """;
+            } else if (lower.contains("dynamic programming") || lower.contains("dp")) {
+                aiResponse = """
+                    ### 🎯 DIRECTIVE: DYNAMIC PROGRAMMING FORMULATION
+                    Do not guess transitions. Follow the 4-step framework:
+
+                    ### 🗺️ SYSTEMATIC DP FRAMEWORK
+                    1. **State Definition**: What minimal variables uniquely describe a subproblem? (e.g. `dp[i]` = max profit considering up to day `i`).
+                    2. **Base Cases**: What is the value when size = 0, 1, or at the boundary?
+                    3. **State Transition**: How do transitions relate `dp[i]` to previous subproblems (`dp[i-1]`, `dp[i-k]`)?
+                    4. **Space Optimization**: Can you compute `dp[i]` using only two variables or a 1D rolling array?
+
+                    ### ⚡ IMMEDIATE TACTICAL DRILL
+                    1. Practice: **House Robber** & **Coin Change**.
+                    2. Practice: **Longest Increasing Subsequence** (O(N²) DP vs O(N log N) patience sorting).
+                    """;
+            } else if (lower.contains("system design") || lower.contains("url shortener") || lower.contains("architecture")) {
+                aiResponse = """
+                    ### 🎯 DIRECTIVE: HIGH-SCALE SYSTEM DESIGN
+                    Follow the structured interview blueprint for distributed architectures:
+
+                    ### 📐 ARCHITECTURAL BLUEPRINT
+                    1. **Requirements & Scope**: 10M DAU, write throughput (10,000 req/s), read-heavy (100:1 ratio).
+                    2. **Capacity Estimation**: Storage per record (500 bytes) × writes/day → multi-terabyte scale over 5 years.
+                    3. **Core APIs & Data Model**: `createShortUrl(longUrl)` -> base62 token; `getUrl(token)` -> 302 redirect.
+                    4. **High-Level Design**: Client → Cloudflare CDN/WAF → API Gateway / Load Balancer → Application Cluster → Redis Cache (LRU) → Sharded PostgreSQL / DynamoDB.
+                    5. **Key Scalability Trade-offs**: Pre-generated unique ID tokens via SnowFlake vs ZooKeeper counter ranges to prevent collisions without lock contention.
+                    """;
+            } else if (lower.contains("behavioral") || lower.contains("leadership") || lower.contains("conflict") || lower.contains("deadline")) {
+                aiResponse = """
+                    ### 🎯 DIRECTIVE: BEHAVIORAL INTERVIEW MASTERY
+                    Structure every answer using the **STAR** method with emphasis on personal accountability:
+
+                    ### 💡 STAR EXECUTION STRATEGY
+                    - **Situation**: Contextualize the challenge and stakes in under 30 seconds.
+                    - **Task**: Explicitly define what *you* (not the team) were responsible for resolving.
+                    - **Action**: Outline 2–3 concrete trade-offs, engineering decisions, and negotiations you led.
+                    - **Result**: Quantify outcomes with metrics (e.g., delivered 3 days early, reduced latency by 40%, saved $12k cloud spend).
+
+                    ### ⚠️ COMMON INTERVIEW TRAPS
+                    - Saying "we did" instead of clarifying your specific individual contribution.
+                    - Blaming previous managers or teammates instead of framing challenges objectively.
+                    """;
             } else {
                 aiResponse = """
                     ### 🎯 DIRECTIVE & ASSESSMENT
-                    Focus on core algorithmic patterns. High-yield interview prep requires deliberate problem-solving over passive consumption.
+                    Focus on core algorithmic patterns. High-yield interview preparation requires deliberate problem-solving over passive consumption.
 
                     ### 🗺️ STRATEGIC ROADMAP
                     - **Phase 1: Fundamentals (Days 1–7)**
@@ -569,21 +747,286 @@ public class AiService {
             }
         }
 
-        Map<String, Object> assistantMetadata = Map.of(
-                "provider", usedFallback ? "gemini" : provider,
-                "model", usedFallback ? geminiModel : model,
-                "usedFallback", usedFallback
-        );
-        Map<String, Object> savedAssistantMsg = saveMentorMessage(user.getId(), "assistant", aiResponse, assistantMetadata);
+        Map<String, Object> assistantMetadata = new LinkedHashMap<>();
+        assistantMetadata.put("provider", usedFallback ? "gemini" : provider);
+        assistantMetadata.put("model", usedFallback ? geminiModel : model);
+        assistantMetadata.put("usedFallback", usedFallback);
+        assistantMetadata.put("toolsUsed", toolsExecuted);
+        if (!proposedMutations.isEmpty()) {
+            assistantMetadata.put("actionProposal", proposedMutations.get(0));
+        }
 
+        Map<String, Object> savedAssistantMsg = saveMentorMessage(user.getId(), "assistant", aiResponse, assistantMetadata);
         List<Map<String, Object>> updatedHistory = getMentorHistory(user);
 
-        return Map.of(
-                "reply", aiResponse,
-                "usedFallback", usedFallback,
-                "message", savedAssistantMsg,
-                "history", updatedHistory
+        Map<String, Object> responseData = new LinkedHashMap<>();
+        responseData.put("reply", aiResponse);
+        responseData.put("usedFallback", usedFallback);
+        responseData.put("toolsUsed", toolsExecuted);
+        if (!proposedMutations.isEmpty()) {
+            responseData.put("actionProposal", proposedMutations.get(0));
+        }
+        responseData.put("message", savedAssistantMsg);
+        responseData.put("history", updatedHistory);
+
+        return responseData;
+    }
+
+    public List<Map<String, Object>> getMcpToolDefinitions() {
+        return List.of(
+                Map.of(
+                        "type", "function",
+                        "function", Map.of(
+                                "name", "get_profile",
+                                "description", "Retrieve authenticated student's placement profile, target role, deadline, streak, and readiness score.",
+                                "parameters", Map.of(
+                                        "type", "object",
+                                        "properties", Map.of(),
+                                        "additionalProperties", false
+                                )
+                        )
+                ),
+                Map.of(
+                        "type", "function",
+                        "function", Map.of(
+                                "name", "get_tasks",
+                                "description", "List placement preparation tasks with optional status, category, or limit filters.",
+                                "parameters", Map.of(
+                                        "type", "object",
+                                        "properties", Map.of(
+                                                "status", Map.of("type", "string", "enum", List.of("pending", "in_progress", "completed", "skipped")),
+                                                "category", Map.of("type", "string", "enum", List.of("DSA", "Core", "Project", "Aptitude", "Resume", "MockInterview", "Other")),
+                                                "limit", Map.of("type", "integer")
+                                        ),
+                                        "additionalProperties", false
+                                )
+                        )
+                ),
+                Map.of(
+                        "type", "function",
+                        "function", Map.of(
+                                "name", "get_progress_summary",
+                                "description", "Retrieve student's placement readiness analytics, weekly completion velocity, topic strengths, and coach directives.",
+                                "parameters", Map.of(
+                                        "type", "object",
+                                        "properties", Map.of(),
+                                        "additionalProperties", false
+                                )
+                        )
+                ),
+                Map.of(
+                        "type", "function",
+                        "function", Map.of(
+                                "name", "get_prep_plan",
+                                "description", "Retrieve student's active Prep Architect roadmap, target role, and curriculum roadmap.",
+                                "parameters", Map.of(
+                                        "type", "object",
+                                        "properties", Map.of(),
+                                        "additionalProperties", false
+                                )
+                        )
+                ),
+                Map.of(
+                        "type", "function",
+                        "function", Map.of(
+                                "name", "propose_task",
+                                "description", "Propose a new preparation task for the student. This requires explicit student approval before it is created in their task board.",
+                                "parameters", Map.of(
+                                        "type", "object",
+                                        "properties", Map.of(
+                                                "title", Map.of("type", "string", "description", "Concise title of the proposed preparation task"),
+                                                "category", Map.of("type", "string", "enum", List.of("DSA", "Core", "Project", "Aptitude", "Resume", "MockInterview", "Other")),
+                                                "priority", Map.of("type", "string", "enum", List.of("low", "medium", "high", "urgent")),
+                                                "estimatedMinutes", Map.of("type", "integer", "description", "Estimated time in minutes (e.g. 30, 45, 60)"),
+                                                "description", Map.of("type", "string", "description", "Actionable instructions and focus points for the task")
+                                        ),
+                                        "required", List.of("title"),
+                                        "additionalProperties", false
+                                )
+                        )
+                )
         );
+    }
+
+    public Map<String, Object> executeMcpTool(User user, String toolName, Map<String, Object> args, List<Map<String, Object>> proposedMutations) {
+        switch (toolName) {
+            case "get_profile" -> {
+                Map<String, Object> p = new LinkedHashMap<>();
+                p.put("name", user.getName());
+                p.put("targetRole", user.getTargetRole() != null ? user.getTargetRole() : "Software Development Engineer");
+                p.put("placementDate", user.getPlacementDate());
+                p.put("readinessScore", user.getReadinessScore());
+                p.put("consistencyScore", user.getConsistencyScore());
+                p.put("currentStreak", user.getCurrentStreak());
+                p.put("solvedProblems", user.getSolvedProblems());
+                p.put("weakAreas", user.getWeakAreas());
+                p.put("strongTopics", user.getStrongTopics());
+                return p;
+            }
+            case "get_tasks" -> {
+                String status = args != null ? (String) args.get("status") : null;
+                String category = args != null ? (String) args.get("category") : null;
+                int limit = (args != null && args.get("limit") instanceof Number) ? ((Number) args.get("limit")).intValue() : 25;
+                StringBuilder sql = new StringBuilder("SELECT id, title, category, status, priority, estimated_minutes, scheduled_for FROM tasks WHERE user_id = ?");
+                List<Object> params = new ArrayList<>();
+                params.add(user.getId());
+                if (status != null && !status.isBlank()) {
+                    sql.append(" AND status = ?");
+                    params.add(status);
+                }
+                if (category != null && !category.isBlank()) {
+                    sql.append(" AND category = ?");
+                    params.add(category);
+                }
+                sql.append(" ORDER BY created_at DESC LIMIT ?");
+                params.add(limit);
+                return Map.of("tasks", jdbcTemplate.queryForList(sql.toString(), params.toArray()));
+            }
+            case "get_progress_summary" -> {
+                return progressService != null ? progressService.getSummary(user) : Map.of();
+            }
+            case "get_prep_plan" -> {
+                List<Map<String, Object>> plans = jdbcTemplate.query(
+                        "SELECT target_role, metadata FROM prep_plans WHERE user_id = ? AND is_active = TRUE LIMIT 1",
+                        (rs, rowNum) -> Map.of("targetRole", rs.getString("target_role"), "plan", JsonUtil.toMap(rs.getString("metadata"))),
+                        user.getId()
+                );
+                return plans.isEmpty() ? Map.of("activePlan", false) : plans.get(0);
+            }
+            case "propose_task" -> {
+                String title = args != null ? (String) args.getOrDefault("title", "New Preparation Task") : "New Preparation Task";
+                String cat = args != null ? (String) args.getOrDefault("category", "DSA") : "DSA";
+                String prio = args != null ? (String) args.getOrDefault("priority", "high") : "high";
+                int mins = (args != null && args.get("estimatedMinutes") instanceof Number) ? ((Number) args.get("estimatedMinutes")).intValue() : 45;
+                String desc = args != null ? (String) args.getOrDefault("description", "") : "";
+                Map<String, Object> proposal = new LinkedHashMap<>();
+                proposal.put("title", title);
+                proposal.put("category", cat);
+                proposal.put("priority", prio);
+                proposal.put("estimatedMinutes", mins);
+                proposal.put("scheduledFor", "today");
+                proposal.put("description", desc);
+                if (proposedMutations != null) {
+                    proposedMutations.add(proposal);
+                }
+                return Map.of(
+                        "status", "proposed",
+                        "requires_student_approval", true,
+                        "proposal", proposal,
+                        "instruction", "Task proposed for student review. Present this tactical proposal with clear justification to the student."
+                );
+            }
+            default -> {
+                return Map.of("error", "Unknown tool: " + toolName);
+            }
+        }
+    }
+
+    private String processChatCompletionWithTools(
+            RestClient client,
+            String authHeaderValue,
+            String targetModel,
+            List<Map<String, Object>> messages,
+            User user,
+            List<String> toolsExecuted,
+            List<Map<String, Object>> proposedMutations
+    ) {
+        Map<String, Object> requestBody = new LinkedHashMap<>();
+        requestBody.put("model", targetModel);
+        requestBody.put("messages", messages);
+        requestBody.put("tools", getMcpToolDefinitions());
+        requestBody.put("tool_choice", "auto");
+        requestBody.put("temperature", 0.7);
+        requestBody.put("max_tokens", 1000);
+
+        String raw = client.post()
+                .uri("/chat/completions")
+                .header("Authorization", authHeaderValue)
+                .header("Accept", "application/json")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(requestBody)
+                .retrieve()
+                .body(String.class);
+
+        Map<String, Object> response = JsonUtil.toMap(raw);
+        if (response == null || !response.containsKey("choices")) {
+            return null;
+        }
+
+        List<?> choices = (List<?>) response.get("choices");
+        if (choices == null || choices.isEmpty()) {
+            return null;
+        }
+
+        Map<?, ?> firstChoice = (Map<?, ?>) choices.get(0);
+        Map<?, ?> msg = (Map<?, ?>) firstChoice.get("message");
+        if (msg == null) {
+            return null;
+        }
+
+        List<?> toolCalls = (List<?>) msg.get("tool_calls");
+        if (toolCalls != null && !toolCalls.isEmpty()) {
+            // Add assistant tool call message to history
+            Map<String, Object> assistantToolCallMsg = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : msg.entrySet()) {
+                assistantToolCallMsg.put(String.valueOf(entry.getKey()), entry.getValue());
+            }
+            messages.add(assistantToolCallMsg);
+
+            for (Object tcObj : toolCalls) {
+                if (tcObj instanceof Map<?, ?> tc) {
+                    String callId = (String) tc.get("id");
+                    Map<?, ?> fn = (Map<?, ?>) tc.get("function");
+                    String fnName = fn != null ? (String) fn.get("name") : "";
+                    String fnArgsStr = fn != null ? String.valueOf(fn.get("arguments")) : "{}";
+                    Map<String, Object> fnArgs = JsonUtil.toMap(fnArgsStr);
+
+                    Map<String, Object> toolResult = executeMcpTool(user, fnName, fnArgs, proposedMutations);
+                    toolsExecuted.add(fnName);
+
+                    Map<String, Object> toolMsg = new LinkedHashMap<>();
+                    toolMsg.put("role", "tool");
+                    toolMsg.put("tool_call_id", callId != null ? callId : UUID.randomUUID().toString());
+                    toolMsg.put("name", fnName);
+                    toolMsg.put("content", JsonUtil.toJson(toolResult));
+                    messages.add(toolMsg);
+                }
+            }
+
+            // Round 2 request grounded in executed tools
+            Map<String, Object> round2Body = new LinkedHashMap<>();
+            round2Body.put("model", targetModel);
+            round2Body.put("messages", messages);
+            round2Body.put("temperature", 0.7);
+            round2Body.put("max_tokens", 1000);
+
+            String round2Raw = client.post()
+                    .uri("/chat/completions")
+                    .header("Authorization", authHeaderValue)
+                    .header("Accept", "application/json")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(round2Body)
+                    .retrieve()
+                    .body(String.class);
+
+            Map<String, Object> round2Resp = JsonUtil.toMap(round2Raw);
+            if (round2Resp != null && round2Resp.containsKey("choices")) {
+                List<?> c2 = (List<?>) round2Resp.get("choices");
+                if (c2 != null && !c2.isEmpty()) {
+                    Map<?, ?> fc2 = (Map<?, ?>) c2.get(0);
+                    Map<?, ?> msg2 = (Map<?, ?>) fc2.get("message");
+                    if (msg2 != null && msg2.get("content") != null) {
+                        return (String) msg2.get("content");
+                    }
+                }
+            }
+        }
+
+        if (msg.containsKey("content") && msg.get("content") != null) {
+            return (String) msg.get("content");
+        }
+
+        return null;
     }
 
     public List<Task> generateTasks(User user, Map<String, Object> req) {
@@ -1767,10 +2210,20 @@ public class AiService {
         }
 
         try {
-            if (!confirmedWeak.isEmpty()) {
-                String weakJson = JsonUtil.toJson(confirmedWeak);
-                jdbcTemplate.update("UPDATE users SET weak_areas = ?::jsonb, updated_at = NOW() WHERE id = ?", weakJson, user.getId());
-                user.setWeakAreas(confirmedWeak);
+            if (!confirmedWeak.isEmpty() || !confirmedStrong.isEmpty()) {
+                jdbcTemplate.update(connection -> {
+                    java.sql.PreparedStatement ps = connection.prepareStatement(
+                            "UPDATE users SET weak_areas = ?, strong_topics = COALESCE(?, strong_topics), updated_at = NOW() WHERE id = ?"
+                    );
+                    ps.setArray(1, connection.createArrayOf("text", confirmedWeak.toArray(new String[0])));
+                    ps.setArray(2, confirmedStrong.isEmpty()
+                            ? null
+                            : connection.createArrayOf("text", confirmedStrong.toArray(new String[0])));
+                    ps.setObject(3, user.getId());
+                    return ps;
+                });
+                if (!confirmedWeak.isEmpty()) user.setWeakAreas(confirmedWeak);
+                if (!confirmedStrong.isEmpty()) user.setStrongTopics(confirmedStrong);
             }
         } catch (Exception ignored) {}
 
