@@ -1361,10 +1361,14 @@ fun MobilePlanScreen(
     onGeneratePlan: (targetRole: String, companyKey: String, customCompanyName: String, durationMonths: Int, timePerDay: Int) -> Unit,
     onAddPlanItemToTasks: (String, String?, String, String, Int, String) -> Unit,
     onStartBaselineAssessment: () -> Unit,
+    planHistory: List<PrepPlan> = emptyList(),
+    onActivatePlan: (String) -> Unit = {},
+    onRenamePlan: (String, String) -> Unit = { _, _ -> },
+    onDeletePlan: (String) -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
     var showCreatePlanDialog by remember { mutableStateOf(false) }
-    var expandedWeek by remember { mutableIntStateOf(plan?.roadmap?.firstOrNull()?.week ?: 1) }
+    var expandedWeek by remember(plan?.id) { mutableIntStateOf(plan?.roadmap?.firstOrNull()?.week ?: 1) }
 
     Column(
         modifier = Modifier
@@ -1753,10 +1757,15 @@ fun MobilePlanScreen(
                                                 .border(1.dp, WorkspaceCrimson.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
                                                 .clickable {
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    val normalizedCategory = when (item.type.lowercase(Locale.ROOT)) {
+                                                        "core", "sql", "dbms", "os", "cn", "oop" -> "core"
+                                                        "aptitude", "quant", "logical" -> "aptitude"
+                                                        else -> "dsa"
+                                                    }
                                                     onAddPlanItemToTasks(
                                                         item.title,
                                                         item.summary,
-                                                        item.type.lowercase(Locale.ROOT),
+                                                        normalizedCategory,
                                                         "medium",
                                                         item.estimatedMinutes,
                                                         item.difficulty.lowercase(Locale.ROOT),
@@ -1778,6 +1787,17 @@ fun MobilePlanScreen(
                     }
                 }
             }
+        }
+
+        if (planHistory.isNotEmpty()) {
+            dev.placeprep.mobile.ui.features.plan.PlanHistorySection(
+                plans = planHistory,
+                activePlanId = plan?.id,
+                isBusy = isLoading,
+                onActivatePlan = onActivatePlan,
+                onRenamePlan = onRenamePlan,
+                onDeletePlan = onDeletePlan,
+            )
         }
 
         Spacer(modifier = Modifier.height(84.dp))

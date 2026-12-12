@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 import java.sql.Timestamp;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -37,10 +38,19 @@ public class CodingSubmissionRepository {
         s.setStderr(rs.getString("stderr"));
         s.setCompileOutput(rs.getString("compile_output"));
         s.setJudgeToken(rs.getString("judge_token"));
-        s.setTime(rs.getDouble("time"));
-        s.setMemory(rs.getInt("memory"));
+        double t = rs.getDouble("time");
+        s.setTime(rs.wasNull() ? null : t);
+        int m = rs.getInt("memory");
+        s.setMemory(rs.wasNull() ? null : m);
         s.setTestResults(JsonUtil.toListOfMaps(rs.getString("test_results")));
-        s.setAnalysis(JsonUtil.toMap(rs.getString("analysis")));
+        Map<String, Object> analysisMap = JsonUtil.toMap(rs.getString("analysis"));
+        s.setAnalysis(analysisMap);
+        if (analysisMap != null && analysisMap.containsKey("executionMode")) {
+            s.setExecutionMode(String.valueOf(analysisMap.get("executionMode")));
+        }
+        if (analysisMap != null && analysisMap.containsKey("isSandboxExecuted")) {
+            s.setIsSandboxExecuted(Boolean.TRUE.equals(analysisMap.get("isSandboxExecuted")));
+        }
         s.setRubric(JsonUtil.toMap(rs.getString("rubric")));
         s.setScore(rs.getDouble("score"));
 

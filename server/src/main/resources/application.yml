@@ -67,7 +67,7 @@ placeprep:
   email:
     provider: ${EMAIL_PROVIDER:resend}
     resend-api-key: ${RESEND_API_KEY:}
-    resend-from: ${RESEND_FROM:${EMAIL_FROM:PlacePrep <onboarding@resend.dev>}}
+    resend-from: ${RESEND_FROM:${EMAIL_FROM:PlacePrep <notifications@notify.mvdev.in>}}
     smtp-host: ${SMTP_HOST:${SMPT_HOST:}}
     smtp-port: ${SMTP_PORT:${SMPT_PORT:587}}
     smtp-user: ${SMTP_USER:${SMPT_USER:}}
@@ -82,7 +82,7 @@ placeprep:
     subject: ${WEB_PUSH_SUBJECT:${VAPID_SUBJECT:mailto:support@placeprep.app}}
   notification:
     scheduler-enabled: ${NOTIFICATION_SCHEDULER_ENABLED:true}
-    cron: ${NOTIFICATION_CRON:0 0 8 * * *}
+    cron: ${NOTIFICATION_CRON:0 0 18 * * *}
   firebase:
     project-id: ${FIREBASE_PROJECT_ID:${GOOGLE_CLOUD_PROJECT:${GCP_PROJECT:}}}
     service-account-json: ${FIREBASE_SERVICE_ACCOUNT_JSON:${FIREBASE_CREDENTIALS:${GOOGLE_APPLICATION_CREDENTIALS_JSON:}}}

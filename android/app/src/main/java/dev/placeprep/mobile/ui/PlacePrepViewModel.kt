@@ -14,35 +14,76 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class PracticeSubTab {
+    Revision,
+    CodingLab,
+    Assessments,
+}
+
+enum class LaunchpadSubTab {
+    Applications,
+    Companies,
+    Projects,
+    Resume,
+}
+
 data class PlacePrepUiState(
     val user: MobileUser? = null,
     val progress: ProgressSummary? = null,
     val tasks: List<TaskItem> = emptyList(),
     val todayTasks: List<TaskItem> = emptyList(),
     val prepPlan: PrepPlan? = null,
+    val prepPlanHistory: List<PrepPlan> = emptyList(),
     val activePowerPocket: PowerPocketSession? = null,
+    val focusElapsedSeconds: Int = 0,
+    val focusTargetMinutes: Int = 25,
     val quickTask: AiQuickTaskResult? = null,
     val mentorHistory: List<MentorMessage> = emptyList(),
+    val isMentorSending: Boolean = false,
     val coachHelp: AiStuckHelpResponse? = null,
     val isCoachLoading: Boolean = false,
     val dailyEvaluation: AiDailyEvaluationResponse? = null,
     val isEvaluating: Boolean = false,
     val assessmentsOverview: AssessmentOverview? = null,
     val activeAssessment: AssessmentSessionData? = null,
+    val pendingStartSession: AssessmentSessionData? = null,
     val isAssessmentLoading: Boolean = false,
     val pendingBaseline: PendingBaselineSummary? = null,
     val notifications: List<NotificationItem> = emptyList(),
     val userProfile: UserProfileData? = null,
+    val codingLanguages: List<CodingLanguageInfo> = emptyList(),
+    val codingSubmissions: List<CodingRunResult> = emptyList(),
     val selectedCodingProblem: CodingProblemSummary? = null,
     val codingRunResult: CodingRunResult? = null,
     val isCodingRunning: Boolean = false,
     val codingLanguage: String = "python",
     val codingSourceCode: String = "",
+    val intelligenceOverview: IntelligenceOverview? = null,
+    val revisionQueue: RevisionQueueResponse? = null,
+    val adaptivePractice: AdaptivePracticeResponse? = null,
+    val isIntelligenceLoading: Boolean = false,
+    val applicationsOverview: ApplicationsOverviewResponse? = null,
+    val companyTracks: CompanyTracksResponse? = null,
+    val selectedCompanyDetail: CompanyTrackDetail? = null,
+    val projectEvaluations: List<ProjectEvaluationItem> = emptyList(),
+    val latestResume: ResumeRecord? = null,
+    val resumeMatchResult: ResumeMatchResult? = null,
+    val isLaunchpadBusy: Boolean = false,
+    val interviewOverview: InterviewOverviewResponse? = null,
+    val activeInterviewSession: InterviewSessionDetail? = null,
+    val isInterviewBusy: Boolean = false,
+    val behavioralState: BehavioralStateResponse? = null,
+    val isBehavioralBusy: Boolean = false,
     val currentTab: MobileTab = MobileTab.Dashboard,
+    val practiceSubTab: PracticeSubTab = PracticeSubTab.Revision,
+    val launchpadSubTab: LaunchpadSubTab = LaunchpadSubTab.Applications,
     val authStage: AuthStage = AuthStage.Landing,
     val isBootstrapping: Boolean = true,
     val isLoading: Boolean = false,
+    val isWorkspaceRefreshing: Boolean = false,
+    val isPlanGenerating: Boolean = false,
     val isOffline: Boolean = false,
+    val syncWarning: String? = null,
     val errorMessage: String? = null,
     val infoMessage: String? = null,
     val invitePreview: InvitePreviewResponse? = null,
@@ -57,14 +98,17 @@ enum class AuthStage {
 }
 
 enum class MobileTab {
-    Dashboard,      // Command Chamber
-    Tasks,          // Tasks
-    Architect,      // Prep Architect
-    Assessments,    // Assessments
-    CodingLab,      // Coding Lab
-    Progress,       // Analytics
-    Mentor,         // Nocturne Mentor
-    Settings,       // Settings & Profile
+    Dashboard,      // Today Decision Overview
+    Tasks,          // Task Manager & Reflection
+    Architect,      // My Plan / Prep Architect
+    Practice,       // Unified Practice Hub (Revision + Coding/SQL + Assessments)
+    Assessments,    // Deep-link alias -> routed into Practice (Assessments)
+    CodingLab,      // Deep-link alias -> routed into Practice (CodingLab)
+    Launchpad,      // Career Launchpad (Resume, Applications, Companies, Projects)
+    Interview,      // Interview Simulation Studio
+    Progress,       // Intelligence & Skill Graph Analytics
+    Mentor,         // Context-aware Nocturne Mentor
+    Settings,       // Settings, Commitments, Preferences & Inbox
 }
 
 class PlacePrepViewModel(
@@ -77,13 +121,44 @@ class PlacePrepViewModel(
 
     private var hasWelcomedInSession = false
     private var pendingTab: MobileTab? = null
+    private var pendingPracticeSubTab: PracticeSubTab? = null
     private var invitePreviewJob: kotlinx.coroutines.Job? = null
+    private var focusTickerJob: kotlinx.coroutines.Job? = null
 
     fun navigateToRoute(tab: MobileTab) {
+        val resolved = when (tab) {
+            MobileTab.Assessments -> {
+                if (_uiState.value.user != null) {
+                    _uiState.update { it.copy(currentTab = MobileTab.Practice, practiceSubTab = PracticeSubTab.Assessments) }
+                    return
+                }
+                pendingPracticeSubTab = PracticeSubTab.Assessments
+                MobileTab.Practice
+            }
+            MobileTab.CodingLab -> {
+                if (_uiState.value.user != null) {
+                    _uiState.update { it.copy(currentTab = MobileTab.Practice, practiceSubTab = PracticeSubTab.CodingLab) }
+                    return
+                }
+                pendingPracticeSubTab = PracticeSubTab.CodingLab
+                MobileTab.Practice
+            }
+            else -> tab
+        }
         if (_uiState.value.user != null) {
-            switchTab(tab)
+            switchTab(resolved)
         } else {
-            pendingTab = tab
+            pendingTab = resolved
+        }
+    }
+
+    fun navigateToPractice(subTab: PracticeSubTab) {
+        if (_uiState.value.user != null) {
+            _uiState.update { it.copy(currentTab = MobileTab.Practice, practiceSubTab = subTab, errorMessage = null) }
+            onTabActivated(MobileTab.Practice)
+        } else {
+            pendingTab = MobileTab.Practice
+            pendingPracticeSubTab = subTab
         }
     }
 
@@ -144,26 +219,32 @@ class PlacePrepViewModel(
             runCatching { repository.restoreUser() }
                 .onSuccess { user ->
                     if (user == null) {
-                        _uiState.update {
+                        _uiState.update { current ->
                             PlacePrepUiState(
                                 isLoading = false,
                                 isBootstrapping = false,
                                 authStage = AuthStage.Landing,
+                                uiLanguage = current.uiLanguage,
+                                isOffline = current.isOffline,
                             )
                         }
                     } else {
                         val targetTab = consumePendingTabOrDefault(MobileTab.Dashboard)
-                        _uiState.update { it.copy(user = user, isBootstrapping = false, currentTab = targetTab) }
+                        val sub = pendingPracticeSubTab ?: PracticeSubTab.Revision
+                        pendingPracticeSubTab = null
+                        _uiState.update { it.copy(user = user, isBootstrapping = false, isLoading = false, currentTab = targetTab, practiceSubTab = sub) }
                         triggerWelcomeNotification(user)
                         refreshWorkspace()
                     }
                 }
                 .onFailure { error ->
-                    _uiState.update {
+                    _uiState.update { current ->
                         PlacePrepUiState(
                             isLoading = false,
                             isBootstrapping = false,
                             authStage = AuthStage.Landing,
+                            uiLanguage = current.uiLanguage,
+                            isOffline = current.isOffline,
                             errorMessage = error.message ?: "Unable to restore session.",
                         )
                     }
@@ -369,81 +450,78 @@ class PlacePrepViewModel(
 
     fun refreshWorkspace() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            runCatching {
-                coroutineScope {
-                    val progressDeferred = async { runCatching { repository.loadProgress() }.getOrNull() }
-                    val todayTasksDeferred = async { runCatching { repository.loadTodayTasks() }.getOrDefault(emptyList()) }
-                    val allTasksDeferred = async { runCatching { repository.loadTasks() }.getOrDefault(emptyList()) }
-                    val historyDeferred = async { runCatching { repository.loadMentorHistory() }.getOrDefault(emptyList()) }
-                    val prepPlanDeferred = async { runCatching { repository.loadLatestPrepPlan() }.getOrNull() }
-                    val activePowerPocketDeferred = async { runCatching { repository.loadActivePowerPocket() }.getOrNull() }
-                    val assessmentsDeferred = async { runCatching { repository.loadAssessmentsOverview() }.getOrNull() }
-                    val notificationsDeferred = async { runCatching { repository.loadNotifications() }.getOrDefault(emptyList()) }
-                    val profileDeferred = async { runCatching { repository.loadUserProfile() }.getOrNull() }
+            _uiState.update { it.copy(isWorkspaceRefreshing = true, syncWarning = null) }
+            var failures = 0
+            coroutineScope {
+                val progressD = async { runCatching { repository.loadProgress() }.onFailure { failures++ }.getOrNull() }
+                val todayTasksD = async { runCatching { repository.loadTodayTasks() }.onFailure { failures++ }.getOrNull() }
+                val allTasksD = async { runCatching { repository.loadTasks() }.onFailure { failures++ }.getOrNull() }
+                val historyD = async { runCatching { repository.loadMentorHistory() }.onFailure { failures++ }.getOrNull() }
+                val prepPlanD = async { runCatching { repository.loadLatestPrepPlan() }.getOrNull() }
+                val planHistoryD = async { runCatching { repository.loadPrepPlanHistory(10) }.getOrNull() }
+                val activePowerPocketD = async { runCatching { repository.loadActivePowerPocket() }.getOrNull() }
+                val assessmentsD = async { runCatching { repository.loadAssessmentsOverview() }.onFailure { failures++ }.getOrNull() }
+                val pendingBaselineD = async { runCatching { repository.loadPendingBaseline() }.getOrNull() }
+                val notificationsD = async { runCatching { repository.loadNotifications() }.getOrNull() }
+                val profileD = async { runCatching { repository.loadUserProfile() }.getOrNull() }
+                val intelD = async { runCatching { repository.loadIntelligenceOverview() }.getOrNull() }
+                val revisionD = async { runCatching { repository.loadRevisionQueue() }.getOrNull() }
+                val behavioralD = async { runCatching { repository.loadBehavioralState() }.getOrNull() }
 
-                    val progress = progressDeferred.await()
-                    val todayTasks = todayTasksDeferred.await()
-                    val allTasks = allTasksDeferred.await()
-                    val history = historyDeferred.await()
-                    val prepPlan = prepPlanDeferred.await()
-                    val activePowerPocket = activePowerPocketDeferred.await()
-                    val assessments = assessmentsDeferred.await()
-                    val notifications = notificationsDeferred.await()
-                    val profile = profileDeferred.await()
+                val progress = progressD.await()
+                val todayTasks = todayTasksD.await()
+                val allTasks = allTasksD.await()
+                val history = historyD.await()
+                val prepPlan = prepPlanD.await()
+                val planHistory = planHistoryD.await()
+                val activePowerPocket = activePowerPocketD.await()
+                val assessments = assessmentsD.await()
+                val pendingBaseline = pendingBaselineD.await()
+                val notifications = notificationsD.await()
+                val profile = profileD.await()
+                val intel = intelD.await()
+                val revision = revisionD.await()
+                val behavioral = behavioralD.await()
 
-                    WorkspaceBundle(
-                        progress = progress,
-                        todayTasks = todayTasks,
-                        allTasks = allTasks,
-                        history = history,
-                        prepPlan = prepPlan,
+                _uiState.update { current ->
+                    current.copy(
+                        progress = progress ?: current.progress,
+                        todayTasks = todayTasks ?: current.todayTasks,
+                        tasks = allTasks ?: current.tasks,
+                        mentorHistory = history ?: current.mentorHistory,
+                        prepPlan = prepPlan ?: current.prepPlan,
+                        prepPlanHistory = planHistory ?: current.prepPlanHistory,
                         activePowerPocket = activePowerPocket,
-                        assessments = assessments,
-                        notifications = notifications,
-                        profile = profile,
+                        assessmentsOverview = assessments ?: current.assessmentsOverview,
+                        pendingBaseline = pendingBaseline ?: assessments?.pendingBaseline ?: current.pendingBaseline,
+                        activeAssessment = current.activeAssessment ?: assessments?.currentSession,
+                        notifications = notifications ?: current.notifications,
+                        userProfile = profile ?: current.userProfile,
+                        intelligenceOverview = intel ?: current.intelligenceOverview,
+                        revisionQueue = revision ?: current.revisionQueue,
+                        behavioralState = behavioral ?: current.behavioralState,
+                        isWorkspaceRefreshing = false,
+                        isLoading = false,
+                        isOffline = if (failures == 0) false else current.isOffline,
+                        syncWarning = if (failures > 0) "Some workspace data could not refresh. Showing latest cached state." else null,
                     )
                 }
-            }.onSuccess { result ->
-                _uiState.update {
-                    it.copy(
-                        progress = result.progress ?: it.progress,
-                        todayTasks = result.todayTasks,
-                        tasks = result.allTasks,
-                        mentorHistory = result.history,
-                        prepPlan = result.prepPlan ?: it.prepPlan,
-                        activePowerPocket = result.activePowerPocket,
-                        assessmentsOverview = result.assessments ?: it.assessmentsOverview,
-                        pendingBaseline = result.assessments?.pendingBaseline ?: it.pendingBaseline,
-                        activeAssessment = it.activeAssessment ?: result.assessments?.currentSession,
-                        notifications = result.notifications,
-                        userProfile = result.profile ?: it.userProfile,
-                        isLoading = false,
-                        isOffline = false,
-                    )
-                }
-            }.onFailure { error ->
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        errorMessage = error.message ?: "Unable to sync workspace.",
-                    )
+                if (activePowerPocket != null) {
+                    startFocusTicker()
                 }
             }
         }
     }
 
-    private data class WorkspaceBundle(
-        val progress: ProgressSummary?,
-        val todayTasks: List<TaskItem>,
-        val allTasks: List<TaskItem>,
-        val history: List<MentorMessage>,
-        val prepPlan: PrepPlan?,
-        val activePowerPocket: PowerPocketSession?,
-        val assessments: AssessmentOverview?,
-        val notifications: List<NotificationItem>,
-        val profile: UserProfileData?,
-    )
+    private fun startFocusTicker() {
+        focusTickerJob?.cancel()
+        focusTickerJob = viewModelScope.launch {
+            while (_uiState.value.activePowerPocket != null) {
+                kotlinx.coroutines.delay(1000)
+                _uiState.update { it.copy(focusElapsedSeconds = it.focusElapsedSeconds + 1) }
+            }
+        }
+    }
 
     fun createTask(
         title: String,
@@ -511,6 +589,8 @@ class PlacePrepViewModel(
     }
 
     fun deleteTask(taskId: String) {
+        val snapshotTasks = _uiState.value.tasks
+        val snapshotToday = _uiState.value.todayTasks
         viewModelScope.launch {
             _uiState.update { state ->
                 state.copy(
@@ -520,8 +600,14 @@ class PlacePrepViewModel(
                 )
             }
             runCatching { repository.deleteTask(taskId) }
-                .onFailure {
-                    refreshWorkspace()
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            tasks = snapshotTasks,
+                            todayTasks = snapshotToday,
+                            errorMessage = err.message ?: "Could not delete task.",
+                        )
+                    }
                 }
         }
     }
@@ -616,13 +702,13 @@ class PlacePrepViewModel(
 
     fun generatePrepPlan(
         targetRole: String = "Software Development Engineer",
-        companyKey: String = "google",
-        customCompanyName: String = "Google",
+        companyKey: String = "standard_sde",
+        customCompanyName: String = "",
         durationMonths: Int = 3,
         timePerDay: Int = 120,
     ) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isPlanGenerating = true, errorMessage = null) }
             runCatching {
                 repository.generatePrepPlan(
                     targetRole = targetRole,
@@ -636,7 +722,7 @@ class PlacePrepViewModel(
                     _uiState.update {
                         it.copy(
                             prepPlan = newPlan,
-                            isLoading = false,
+                            isPlanGenerating = false,
                             infoMessage = "Fresh prep plan generated: ${newPlan.title ?: targetRole}",
                         )
                     }
@@ -645,7 +731,7 @@ class PlacePrepViewModel(
                 .onFailure { error ->
                     _uiState.update {
                         it.copy(
-                            isLoading = false,
+                            isPlanGenerating = false,
                             errorMessage = error.message ?: "Failed to generate prep plan.",
                         )
                     }
@@ -653,42 +739,89 @@ class PlacePrepViewModel(
         }
     }
 
-    fun engagePowerPocket() {
-        startPowerPocketForTask(null)
-    }
-
-    fun engagePowerPocketForTask(task: TaskItem) {
-        startPowerPocketForTask(task)
-    }
-
-    private fun startPowerPocketForTask(task: TaskItem?) {
+    fun activatePrepPlan(planId: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isPlanGenerating = true, errorMessage = null) }
+            runCatching { repository.activatePrepPlan(planId) }
+                .onSuccess { plan ->
+                    _uiState.update { it.copy(prepPlan = plan, isPlanGenerating = false, infoMessage = "Switched active plan.") }
+                    refreshWorkspace()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isPlanGenerating = false, errorMessage = err.message ?: "Unable to activate plan.") }
+                }
+        }
+    }
+
+    fun renamePrepPlan(planId: String, title: String) {
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isPlanGenerating = true, errorMessage = null) }
+            runCatching { repository.renamePrepPlan(planId, title.trim()) }
+                .onSuccess { updated ->
+                    _uiState.update { it.copy(prepPlan = if (it.prepPlan?.id == planId) updated else it.prepPlan, isPlanGenerating = false, infoMessage = "Plan renamed.") }
+                    refreshWorkspace()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isPlanGenerating = false, errorMessage = err.message ?: "Unable to rename plan.") }
+                }
+        }
+    }
+
+    fun deletePrepPlan(planId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isPlanGenerating = true, errorMessage = null) }
+            runCatching { repository.clearPrepPlanHistory(listOf(planId)) }
+                .onSuccess {
+                    _uiState.update { it.copy(isPlanGenerating = false, infoMessage = "Plan removed from history.") }
+                    refreshWorkspace()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isPlanGenerating = false, errorMessage = err.message ?: "Unable to remove plan.") }
+                }
+        }
+    }
+
+    fun engagePowerPocket(durationMinutes: Int = _uiState.value.focusTargetMinutes) {
+        _uiState.update { it.copy(focusTargetMinutes = durationMinutes, focusElapsedSeconds = 0) }
+        startPowerPocketForTask(null, durationMinutes)
+    }
+
+    fun engagePowerPocketForTask(task: TaskItem, durationMinutes: Int = task.estimatedMinutes.coerceIn(10, 90)) {
+        _uiState.update { it.copy(focusTargetMinutes = durationMinutes, focusElapsedSeconds = 0) }
+        startPowerPocketForTask(task, durationMinutes)
+    }
+
+    private fun startPowerPocketForTask(task: TaskItem?, durationMinutes: Int = 25) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBehavioralBusy = true, errorMessage = null) }
             runCatching {
                 if (task != null) {
                     repository.startPowerPocket(
                         title = task.title,
-                        notes = "${task.category.uppercase()} • ${task.estimatedMinutes} min focus sprint",
+                        notes = "${task.category.uppercase()} • $durationMinutes min focus sprint",
                     )
                 } else {
                     val suggestion = repository.generateQuickTask()
                     repository.startPowerPocket(
                         title = suggestion.task.title,
-                        notes = suggestion.suggestionLine,
+                        notes = "${durationMinutes}m sprint • ${suggestion.suggestionLine}",
                     )
                 }
             }.onSuccess { session ->
                 _uiState.update {
                     it.copy(
                         activePowerPocket = session,
-                        isLoading = false,
-                        infoMessage = "Focus session started: ${session.title ?: "Power Pocket"}",
+                        focusElapsedSeconds = 0,
+                        isBehavioralBusy = false,
+                        infoMessage = "Focus session started: ${session.title ?: "Focus Sprint"}",
                     )
                 }
+                startFocusTicker()
             }.onFailure { error ->
                 _uiState.update {
                     it.copy(
-                        isLoading = false,
+                        isBehavioralBusy = false,
                         errorMessage = error.message ?: "Unable to start focus session.",
                     )
                 }
@@ -699,21 +832,25 @@ class PlacePrepViewModel(
     fun endPowerPocket() {
         val activeSession = _uiState.value.activePowerPocket ?: return
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isBehavioralBusy = true, errorMessage = null) }
             runCatching { repository.endPowerPocket(activeSession.id) }
                 .onSuccess {
+                    focusTickerJob?.cancel()
                     _uiState.update {
                         it.copy(
                             activePowerPocket = null,
-                            isLoading = false,
+                            focusElapsedSeconds = 0,
+                            isBehavioralBusy = false,
+                            infoMessage = "Focus session logged.",
                         )
                     }
+                    refreshWorkspace()
                 }
                 .onFailure { error ->
                     _uiState.update {
                         it.copy(
-                            isLoading = false,
-                            errorMessage = error.message ?: "Unable to end Power Pocket.",
+                            isBehavioralBusy = false,
+                            errorMessage = error.message ?: "Unable to end focus session.",
                         )
                     }
                 }
@@ -723,7 +860,7 @@ class PlacePrepViewModel(
     fun sendMentorMessage(message: String) {
         viewModelScope.launch {
             if (message.isBlank()) return@launch
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isMentorSending = true, errorMessage = null) }
             runCatching { repository.sendMentorMessage(message) }
                 .onSuccess { reply ->
                     val deduplicated = reply.history.distinctBy { it.id }
@@ -738,15 +875,15 @@ class PlacePrepViewModel(
                     _uiState.update {
                         it.copy(
                             mentorHistory = processedHistory,
-                            isLoading = false,
+                            isMentorSending = false,
                         )
                     }
                 }
                 .onFailure { error ->
                     _uiState.update {
                         it.copy(
-                            isLoading = false,
-                            errorMessage = error.message ?: "Unable to contact PlacePrep Copilot.",
+                            isMentorSending = false,
+                            errorMessage = error.message ?: "Unable to contact Nocturne Mentor.",
                         )
                     }
                 }
@@ -810,22 +947,29 @@ class PlacePrepViewModel(
 
     fun clearMentorHistory() {
         viewModelScope.launch {
+            _uiState.update { it.copy(isMentorSending = true) }
             runCatching { repository.clearMentorHistory() }
-            _uiState.update { it.copy(mentorHistory = emptyList()) }
+                .onSuccess {
+                    _uiState.update { it.copy(mentorHistory = emptyList(), isMentorSending = false, infoMessage = "Conversation cleared.") }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isMentorSending = false, errorMessage = err.message ?: "Unable to clear mentor history.") }
+                }
         }
     }
 
     // --- Assessments ---
-    fun generateAssessment(type: String = "mcq") {
+    fun generateAssessment(type: String = "mcq", scope: String = "daily", durationMinutes: Int = 20) {
         viewModelScope.launch {
             _uiState.update { it.copy(isAssessmentLoading = true, errorMessage = null) }
-            runCatching { repository.generateAssessment(type) }
+            runCatching { repository.generateAssessment(type, scope, durationMinutes) }
                 .onSuccess { resp ->
                     _uiState.update {
                         it.copy(
-                            activeAssessment = resp.session,
+                            pendingStartSession = resp.session,
                             isAssessmentLoading = false,
-                            infoMessage = "Diagnostic assessment session generated."
+                            practiceSubTab = PracticeSubTab.Assessments,
+                            currentTab = MobileTab.Practice,
                         )
                     }
                 }
@@ -840,14 +984,42 @@ class PlacePrepViewModel(
         }
     }
 
-    fun submitAssessment(assessmentId: String, answers: Map<String, String>) {
+    fun confirmStartAssessment(assessmentId: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isAssessmentLoading = true, errorMessage = null) }
-            runCatching { repository.submitAssessment(assessmentId, answers) }
+            runCatching { repository.startAssessment(assessmentId) }
+                .onSuccess { started ->
+                    _uiState.update {
+                        it.copy(
+                            activeAssessment = started,
+                            pendingStartSession = null,
+                            isAssessmentLoading = false,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isAssessmentLoading = false, errorMessage = err.message ?: "Unable to start assessment.") }
+                }
+        }
+    }
+
+    fun dismissPendingStartAssessment() {
+        _uiState.update { it.copy(pendingStartSession = null) }
+    }
+
+    fun submitAssessment(
+        assessmentId: String,
+        answers: Map<String, String>,
+        answerStats: Map<String, Any?> = emptyMap(),
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAssessmentLoading = true, errorMessage = null) }
+            runCatching { repository.submitAssessment(assessmentId, answers, answerStats) }
                 .onSuccess { session ->
                     _uiState.update {
                         it.copy(
                             activeAssessment = session,
+                            pendingStartSession = null,
                             isAssessmentLoading = false,
                             infoMessage = "Assessment completed! Score: ${session.score?.toInt() ?: 0}%"
                         )
@@ -873,17 +1045,30 @@ class PlacePrepViewModel(
         } ?: _uiState.value.assessmentsOverview?.currentSession
 
         if (session != null && !session.status.equals("completed", true)) {
-            _uiState.update {
-                it.copy(
-                    activeAssessment = session,
-                    currentTab = MobileTab.Assessments,
-                    infoMessage = "Diagnostic baseline loaded. Complete the 7 diagnostic questions."
-                )
+            if (session.startedAt.isNullOrBlank()) {
+                _uiState.update {
+                    it.copy(
+                        pendingStartSession = session,
+                        currentTab = MobileTab.Practice,
+                        practiceSubTab = PracticeSubTab.Assessments,
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        activeAssessment = session,
+                        currentTab = MobileTab.Practice,
+                        practiceSubTab = PracticeSubTab.Assessments,
+                    )
+                }
             }
         } else {
-            generateAssessment("mcq")
-            switchTab(MobileTab.Assessments)
+            generateAssessment("mcq", "baseline", 20)
         }
+    }
+
+    fun closeActiveAssessment() {
+        _uiState.update { it.copy(activeAssessment = null, pendingStartSession = null) }
     }
 
     fun applyAssessmentPlanUpdate(assessmentId: String) {
@@ -910,32 +1095,62 @@ class PlacePrepViewModel(
         }
     }
 
-    // --- Coding Lab ---
+    // --- Coding Lab & SQL ---
+    fun loadCodingWorkspace() {
+        viewModelScope.launch {
+            coroutineScope {
+                val langs = async { runCatching { repository.loadCodingLanguages() }.getOrNull() }
+                val subs = async { runCatching { repository.loadCodingSubmissions() }.getOrNull() }
+                val lList = langs.await()
+                val sList = subs.await()
+                _uiState.update {
+                    it.copy(
+                        codingLanguages = lList ?: it.codingLanguages,
+                        codingSubmissions = sList ?: it.codingSubmissions,
+                    )
+                }
+            }
+        }
+    }
+
+    fun isSqlProblem(problem: CodingProblemSummary?): Boolean {
+        if (problem == null) return false
+        val hay = "${problem.title} ${problem.slug} ${problem.category ?: ""} ${problem.description ?: ""}".lowercase()
+        return hay.contains("sql") || hay.contains("table:") || hay.contains("schema:") || hay.contains("select ")
+    }
+
     fun resolveCodingProblem(slugOrTitle: String) {
         val query = slugOrTitle.trim().ifBlank { "1" }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isCodingRunning = true, errorMessage = null) }
             runCatching { repository.resolveCodingProblem(query) }
                 .onSuccess { problem ->
-                    val lang = _uiState.value.codingLanguage
+                    val sqlMode = isSqlProblem(problem)
+                    val currentLang = _uiState.value.codingLanguage
+                    val lang = when {
+                        sqlMode && currentLang !in listOf("mysql", "postgresql") -> "postgresql"
+                        !sqlMode && currentLang in listOf("mysql", "postgresql") -> "python"
+                        else -> currentLang
+                    }
                     val starter = problem.starterCode[lang]
-                        ?: problem.starterCode["python"]
+                        ?: (if (sqlMode) problem.starterCode["mysql"] else problem.starterCode["python"])
                         ?: getDefaultStarterCode(lang)
                     _uiState.update {
                         it.copy(
                             selectedCodingProblem = problem,
+                            codingLanguage = lang,
                             codingSourceCode = starter,
                             codingRunResult = null,
-                            isLoading = false,
-                            infoMessage = "Loaded: #${problem.number ?: ""} ${problem.title}"
+                            isCodingRunning = false,
+                            infoMessage = "Loaded: ${problem.title}"
                         )
                     }
                 }
                 .onFailure { error ->
                     _uiState.update {
                         it.copy(
-                            isLoading = false,
-                            errorMessage = error.message ?: "Could not find LeetCode problem '$query'. Please verify the number."
+                            isCodingRunning = false,
+                            errorMessage = error.message ?: "Could not resolve problem '$query'."
                         )
                     }
                 }
@@ -1019,9 +1234,14 @@ class PlacePrepViewModel(
                     it.copy(
                         codingRunResult = subResult,
                         isCodingRunning = false,
-                        infoMessage = "Submission evaluated: Score ${subResult.score?.toInt() ?: 0}/100"
+                        infoMessage = if (subResult.isSandboxExecuted == true) {
+                            "Sandbox verified: ${subResult.status}"
+                        } else {
+                            "Static review complete (${subResult.score?.toInt() ?: 0}/100)"
+                        }
                     )
                 }
+                loadCodingWorkspace()
                 refreshWorkspace()
             }.onFailure { error ->
                 _uiState.update {
@@ -1031,6 +1251,330 @@ class PlacePrepViewModel(
                     )
                 }
             }
+        }
+    }
+
+    // --- PlacePrep 3.0: Intelligence & Spaced Repetition ---
+    fun selectPracticeSubTab(sub: PracticeSubTab) {
+        _uiState.update { it.copy(practiceSubTab = sub) }
+        if (sub == PracticeSubTab.CodingLab) {
+            loadCodingWorkspace()
+        }
+    }
+
+    fun selectLaunchpadSubTab(sub: LaunchpadSubTab) {
+        _uiState.update { it.copy(launchpadSubTab = sub) }
+    }
+
+    fun submitRevisionReview(skillKey: String, quality: Int, timeTakenSeconds: Int = 60) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isIntelligenceLoading = true, errorMessage = null) }
+            runCatching {
+                repository.submitRevisionReview(skillKey, quality, timeTakenSeconds)
+                Pair(repository.loadIntelligenceOverview(), repository.loadRevisionQueue())
+            }.onSuccess { (intel, queue) ->
+                _uiState.update {
+                    it.copy(
+                        intelligenceOverview = intel,
+                        revisionQueue = queue,
+                        isIntelligenceLoading = false,
+                        infoMessage = "Revision check saved — SM-2 schedule updated.",
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isIntelligenceLoading = false, errorMessage = err.message ?: "Failed to record review.") }
+            }
+        }
+    }
+
+    fun loadAdaptivePractice(skillKey: String? = null) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isIntelligenceLoading = true, errorMessage = null) }
+            runCatching { repository.loadAdaptivePractice(skillKey) }
+                .onSuccess { drill ->
+                    _uiState.update { it.copy(adaptivePractice = drill, isIntelligenceLoading = false) }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isIntelligenceLoading = false, errorMessage = err.message ?: "Unable to load practice drill.") }
+                }
+        }
+    }
+
+    // --- PlacePrep 3.0: Career Launchpad ---
+    fun loadLaunchpadData() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLaunchpadBusy = true) }
+            coroutineScope {
+                val appsD = async { runCatching { repository.loadApplications() }.getOrNull() }
+                val compD = async { runCatching { repository.loadCompanyTracks() }.getOrNull() }
+                val projD = async { runCatching { repository.loadProjectEvaluations() }.getOrNull() }
+                val resD = async { runCatching { repository.loadLatestResume() }.getOrNull() }
+
+                val apps = appsD.await()
+                val comp = compD.await()
+                val proj = projD.await()
+                val res = resD.await()
+                _uiState.update {
+                    it.copy(
+                        applicationsOverview = apps ?: it.applicationsOverview,
+                        companyTracks = comp ?: it.companyTracks,
+                        projectEvaluations = proj ?: it.projectEvaluations,
+                        latestResume = res ?: it.latestResume,
+                        isLaunchpadBusy = false,
+                    )
+                }
+            }
+        }
+    }
+
+    fun createApplication(companyName: String, position: String, stage: String, location: String? = null, notes: String? = null) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLaunchpadBusy = true, errorMessage = null) }
+            runCatching {
+                repository.createApplication(
+                    buildMap {
+                        put("companyName", companyName.trim())
+                        put("position", position.trim())
+                        put("stage", stage)
+                        if (!location.isNullOrBlank()) put("location", location.trim())
+                        if (!notes.isNullOrBlank()) put("notes", notes.trim())
+                    }
+                )
+            }.onSuccess { updated ->
+                _uiState.update { it.copy(applicationsOverview = updated, isLaunchpadBusy = false, infoMessage = "Application added.") }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isLaunchpadBusy = false, errorMessage = err.message ?: "Unable to save application.") }
+            }
+        }
+    }
+
+    fun updateApplicationStage(id: String, stage: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLaunchpadBusy = true, errorMessage = null) }
+            runCatching { repository.updateApplication(id, mapOf("stage" to stage)) }
+                .onSuccess { updated ->
+                    _uiState.update { it.copy(applicationsOverview = updated, isLaunchpadBusy = false, infoMessage = "Stage updated to ${stage.uppercase()}.") }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLaunchpadBusy = false, errorMessage = err.message ?: "Unable to update stage.") }
+                }
+        }
+    }
+
+    fun deleteApplication(id: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLaunchpadBusy = true, errorMessage = null) }
+            runCatching { repository.deleteApplication(id) }
+                .onSuccess { updated ->
+                    _uiState.update { it.copy(applicationsOverview = updated, isLaunchpadBusy = false, infoMessage = "Application deleted.") }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLaunchpadBusy = false, errorMessage = err.message ?: "Unable to delete application.") }
+                }
+        }
+    }
+
+    fun openCompanyTrack(companyKey: String, targetRole: String? = null) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLaunchpadBusy = true, errorMessage = null) }
+            runCatching { repository.loadCompanyDetail(companyKey, targetRole) }
+                .onSuccess { detail ->
+                    _uiState.update { it.copy(selectedCompanyDetail = detail, isLaunchpadBusy = false) }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLaunchpadBusy = false, errorMessage = err.message ?: "Unable to load company track.") }
+                }
+        }
+    }
+
+    fun closeCompanyDetail() {
+        _uiState.update { it.copy(selectedCompanyDetail = null) }
+    }
+
+    fun evaluateProject(title: String, techStack: String, description: String, repoUrl: String?) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLaunchpadBusy = true, errorMessage = null) }
+            runCatching { repository.evaluateProject(title, techStack, description, repoUrl) }
+                .onSuccess { created ->
+                    _uiState.update {
+                        it.copy(
+                            projectEvaluations = listOf(created) + it.projectEvaluations.filterNot { p -> p.id == created.id },
+                            isLaunchpadBusy = false,
+                            infoMessage = "Project scored ${created.overallScore}/100.",
+                        )
+                    }
+                    refreshWorkspace()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLaunchpadBusy = false, errorMessage = err.message ?: "Project evaluation failed.") }
+                }
+        }
+    }
+
+    fun matchResumeWithJd(resumeText: String?, targetRole: String?, jobDescription: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLaunchpadBusy = true, errorMessage = null) }
+            runCatching { repository.matchResumeWithJd(resumeText, targetRole, jobDescription) }
+                .onSuccess { res ->
+                    _uiState.update { it.copy(resumeMatchResult = res, isLaunchpadBusy = false, infoMessage = "ATS match: ${res.atsScore}%") }
+                    refreshWorkspace()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLaunchpadBusy = false, errorMessage = err.message ?: "ATS scan failed.") }
+                }
+        }
+    }
+
+    // --- PlacePrep 3.0: Interview Simulation Studio ---
+    fun loadInterviewOverview() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isInterviewBusy = true) }
+            runCatching { repository.loadInterviewOverview() }
+                .onSuccess { overview ->
+                    _uiState.update { it.copy(interviewOverview = overview, isInterviewBusy = false) }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isInterviewBusy = false, errorMessage = err.message ?: "Unable to load interview studio.") }
+                }
+        }
+    }
+
+    fun startInterviewSession(mode: String, companyName: String?, focusTopic: String?) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isInterviewBusy = true, errorMessage = null) }
+            runCatching { repository.startInterviewSession(mode, _uiState.value.user?.targetRole, companyName, focusTopic) }
+                .onSuccess { detail ->
+                    _uiState.update { it.copy(activeInterviewSession = detail, isInterviewBusy = false) }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isInterviewBusy = false, errorMessage = err.message ?: "Unable to start interview.") }
+                }
+        }
+    }
+
+    fun submitInterviewResponse(sessionId: String, answer: String, durationSeconds: Int? = null, measuredViaVoice: Boolean = false, finish: Boolean = false) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isInterviewBusy = true, errorMessage = null) }
+            runCatching { repository.respondInterviewTurn(sessionId, answer, durationSeconds, measuredViaVoice, finish) }
+                .onSuccess { detail ->
+                    _uiState.update { it.copy(activeInterviewSession = detail, isInterviewBusy = false) }
+                    loadInterviewOverview()
+                    refreshWorkspace()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isInterviewBusy = false, errorMessage = err.message ?: "Unable to evaluate interview answer.") }
+                }
+        }
+    }
+
+    fun openInterviewSession(sessionId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isInterviewBusy = true, errorMessage = null) }
+            runCatching { repository.loadInterviewSession(sessionId) }
+                .onSuccess { detail ->
+                    _uiState.update { it.copy(activeInterviewSession = detail, isInterviewBusy = false) }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isInterviewBusy = false, errorMessage = err.message ?: "Unable to open session.") }
+                }
+        }
+    }
+
+    fun closeInterviewSession() {
+        _uiState.update { it.copy(activeInterviewSession = null) }
+    }
+
+    // --- PlacePrep 3.0: Behavioral Psychology & Notifications ---
+    fun updateStudyCommitment(dailyGoalMinutes: Int, window: String, intentionIfThen: String, preset: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBehavioralBusy = true, errorMessage = null) }
+            runCatching {
+                repository.updateStudyCommitment(
+                    mapOf(
+                        "dailyGoalMinutes" to dailyGoalMinutes,
+                        "preferredWindow" to window,
+                        "intentionIfThen" to intentionIfThen,
+                        "focusPreset" to preset,
+                    )
+                )
+            }.onSuccess { state ->
+                _uiState.update { it.copy(behavioralState = state, isBehavioralBusy = false, infoMessage = "Study commitment saved.") }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBehavioralBusy = false, errorMessage = err.message ?: "Unable to save study commitment.") }
+            }
+        }
+    }
+
+    fun acceptRecoveryPlan() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBehavioralBusy = true, errorMessage = null) }
+            runCatching { repository.acceptRecoveryPlan() }
+                .onSuccess { state ->
+                    _uiState.update { it.copy(behavioralState = state, isBehavioralBusy = false, infoMessage = "Gentle restart task added for today.") }
+                    refreshWorkspace()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isBehavioralBusy = false, errorMessage = err.message ?: "Unable to start recovery plan.") }
+                }
+        }
+    }
+
+    fun saveWeeklyReflection(wins: String, blockers: String, adjustment: String, confidenceRating: Int) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBehavioralBusy = true, errorMessage = null) }
+            runCatching {
+                repository.saveWeeklyReflection(
+                    mapOf(
+                        "wins" to wins,
+                        "blockers" to blockers,
+                        "adjustmentPlan" to adjustment,
+                        "confidenceRating" to confidenceRating,
+                    )
+                )
+            }.onSuccess { state ->
+                _uiState.update { it.copy(behavioralState = state, isBehavioralBusy = false, infoMessage = "Weekly reflection recorded.") }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBehavioralBusy = false, errorMessage = err.message ?: "Unable to save reflection.") }
+            }
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        viewModelScope.launch {
+            runCatching { repository.markAllNotificationsRead() }
+                .onSuccess {
+                    _uiState.update { s ->
+                        s.copy(
+                            notifications = s.notifications.map { it.copy(read = true) },
+                            infoMessage = "Notifications marked as read.",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(errorMessage = err.message ?: "Failed to mark notifications read.") }
+                }
+        }
+    }
+
+    fun updateTargetRole(targetRole: String) {
+        if (targetRole.isBlank()) return
+        viewModelScope.launch {
+            runCatching { repository.updateAccount(mapOf("targetRole" to targetRole.trim())) }
+                .onSuccess { updatedUser ->
+                    _uiState.update { it.copy(user = updatedUser, infoMessage = "Target role updated.") }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(errorMessage = err.message ?: "Unable to update target role.") }
+                }
+        }
+    }
+
+    private fun onTabActivated(tab: MobileTab) {
+        when (tab) {
+            MobileTab.Launchpad -> if (_uiState.value.applicationsOverview == null) loadLaunchpadData()
+            MobileTab.Interview -> if (_uiState.value.interviewOverview == null) loadInterviewOverview()
+            MobileTab.Practice -> if (_uiState.value.practiceSubTab == PracticeSubTab.CodingLab) loadCodingWorkspace()
+            else -> Unit
         }
     }
 
@@ -1089,11 +1633,29 @@ class PlacePrepViewModel(
     }
 
     fun toggleNotificationPreference(field: String, enabled: Boolean) {
+        val previous = _uiState.value.userProfile
+        _uiState.update { state ->
+            val current = state.userProfile ?: UserProfileData()
+            val updatedLocal = when (field) {
+                "notificationsEnabled" -> current.copy(notificationsEnabled = enabled)
+                "notificationEmailEnabled" -> current.copy(notificationEmailEnabled = enabled)
+                "notificationBrowserEnabled" -> current.copy(notificationBrowserEnabled = enabled)
+                else -> current
+            }
+            state.copy(userProfile = updatedLocal)
+        }
         viewModelScope.launch {
             runCatching {
                 repository.updateUserProfile(mapOf(field to enabled))
             }.onSuccess { updated ->
                 _uiState.update { it.copy(userProfile = updated) }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        userProfile = previous,
+                        errorMessage = err.message ?: "Unable to update notification preference.",
+                    )
+                }
             }
         }
     }
@@ -1103,7 +1665,18 @@ class PlacePrepViewModel(
     }
 
     fun switchTab(tab: MobileTab) {
-        _uiState.update { it.copy(currentTab = tab, errorMessage = null, infoMessage = null) }
+        val resolved = when (tab) {
+            MobileTab.Assessments -> MobileTab.Practice
+            MobileTab.CodingLab -> MobileTab.Practice
+            else -> tab
+        }
+        val sub = when (tab) {
+            MobileTab.Assessments -> PracticeSubTab.Assessments
+            MobileTab.CodingLab -> PracticeSubTab.CodingLab
+            else -> _uiState.value.practiceSubTab
+        }
+        _uiState.update { it.copy(currentTab = resolved, practiceSubTab = sub, errorMessage = null, infoMessage = null) }
+        onTabActivated(resolved)
     }
 
     fun clearInfoMessage() {
@@ -1120,6 +1693,7 @@ class PlacePrepViewModel(
 
     fun logout() {
         viewModelScope.launch {
+            focusTickerJob?.cancel()
             if (appContext != null) {
                 val token = PlacePrepNotificationManager.getCachedFcmToken(appContext)
                     ?: PlacePrepNotificationManager.getOrGenerateDeviceToken(appContext)
@@ -1127,9 +1701,11 @@ class PlacePrepViewModel(
             }
             repository.logout()
             hasWelcomedInSession = false
+            val preservedLang = _uiState.value.uiLanguage
             _uiState.value = PlacePrepUiState(
                 authStage = AuthStage.Landing,
                 isBootstrapping = false,
+                uiLanguage = preservedLang,
             )
         }
     }

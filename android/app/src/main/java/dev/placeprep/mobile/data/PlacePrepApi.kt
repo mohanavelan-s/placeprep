@@ -33,6 +33,9 @@ interface PlacePrepApi {
     @GET("auth/me")
     suspend fun getMe(): ApiEnvelope<MobileUser>
 
+    @PATCH("auth/me")
+    suspend fun updateAccount(@Body payload: Map<String, @JvmSuppressWildcards Any?>): ApiEnvelope<MobileUser>
+
     @GET("invites/preview")
     suspend fun previewInvite(@Query("code") code: String): ApiEnvelope<InvitePreviewResponse>
 
@@ -65,6 +68,18 @@ interface PlacePrepApi {
     // --- Prep Architect & AI Plans ---
     @GET("ai/prep-architect/latest")
     suspend fun getLatestPrepPlan(): ApiEnvelope<PrepPlan?>
+
+    @GET("ai/prep-architect/history")
+    suspend fun getPrepPlanHistory(@Query("limit") limit: Int = 10): ApiEnvelope<List<PrepPlan>>
+
+    @POST("ai/prep-architect/activate")
+    suspend fun activatePrepPlan(@Body payload: Map<String, @JvmSuppressWildcards Any?>): ApiEnvelope<PrepPlan>
+
+    @POST("ai/prep-architect/rename")
+    suspend fun renamePrepPlan(@Body payload: Map<String, @JvmSuppressWildcards Any?>): ApiEnvelope<PrepPlan>
+
+    @DELETE("ai/prep-architect/history")
+    suspend fun clearPrepPlanHistory(@Query("planIds") planIds: String? = null): ApiEnvelope<Map<String, Any?>>
 
     @POST("ai/prep-architect")
     suspend fun generatePrepPlan(@Body payload: Map<String, @JvmSuppressWildcards Any?> = emptyMap()): ApiEnvelope<PrepPlan>
@@ -111,6 +126,9 @@ interface PlacePrepApi {
         @Body payload: Map<String, @JvmSuppressWildcards Any?> = emptyMap()
     ): ApiEnvelope<GenerateAssessmentResponse>
 
+    @POST("assessments/{id}/start")
+    suspend fun startAssessment(@Path("id") id: String): ApiEnvelope<AssessmentSessionData>
+
     @POST("assessments/{id}/submit")
     suspend fun submitAssessment(
         @Path("id") id: String,
@@ -122,13 +140,16 @@ interface PlacePrepApi {
         @Path("id") id: String
     ): ApiEnvelope<Map<String, Any?>>
 
+    @DELETE("assessments/{id}")
+    suspend fun deleteAssessment(@Path("id") id: String): ApiEnvelope<Map<String, Any?>>
+
     // --- Assessments Baseline Diagnostic ---
     @GET("assessments/pending-baseline")
     suspend fun getPendingBaseline(): ApiEnvelope<PendingBaselineSummary>
 
     // --- Coding Lab ---
     @GET("coding/languages")
-    suspend fun getCodingLanguages(): ApiEnvelope<List<Map<String, Any?>>>
+    suspend fun getCodingLanguages(): ApiEnvelope<List<CodingLanguageInfo>>
 
     @POST("coding/problem/resolve")
     suspend fun resolveCodingProblem(@Body payload: Map<String, @JvmSuppressWildcards Any?>): ApiEnvelope<CodingProblemSummary>
@@ -139,6 +160,91 @@ interface PlacePrepApi {
     @POST("coding/submissions")
     suspend fun submitCode(@Body payload: Map<String, @JvmSuppressWildcards Any?>): ApiEnvelope<CodingRunResult>
 
+    @GET("coding/submissions")
+    suspend fun getCodingSubmissions(@Query("limit") limit: Int = 15): ApiEnvelope<List<CodingRunResult>>
+
+    @DELETE("coding/submissions/{id}")
+    suspend fun deleteCodingSubmission(@Path("id") id: String): ApiEnvelope<Map<String, Any?>>
+
+    // --- Placement Intelligence & Adaptive Revision ---
+    @GET("intelligence/overview")
+    suspend fun getIntelligenceOverview(): ApiEnvelope<IntelligenceOverview>
+
+    @GET("intelligence/revision-queue")
+    suspend fun getRevisionQueue(): ApiEnvelope<RevisionQueueResponse>
+
+    @POST("intelligence/revision/review")
+    suspend fun submitRevisionReview(@Body payload: Map<String, @JvmSuppressWildcards Any?>): ApiEnvelope<Map<String, Any?>>
+
+    @GET("intelligence/practice-recommendation")
+    suspend fun getAdaptivePractice(@Query("skillKey") skillKey: String? = null): ApiEnvelope<AdaptivePracticeResponse>
+
+    // --- Career Launchpad & Resume Studio ---
+    @GET("launchpad/applications")
+    suspend fun getApplications(): ApiEnvelope<ApplicationsOverviewResponse>
+
+    @POST("launchpad/applications")
+    suspend fun createApplication(@Body payload: Map<String, @JvmSuppressWildcards Any?>): ApiEnvelope<ApplicationsOverviewResponse>
+
+    @PATCH("launchpad/applications/{id}")
+    suspend fun updateApplication(@Path("id") id: String, @Body payload: Map<String, @JvmSuppressWildcards Any?>): ApiEnvelope<ApplicationsOverviewResponse>
+
+    @DELETE("launchpad/applications/{id}")
+    suspend fun deleteApplication(@Path("id") id: String): ApiEnvelope<ApplicationsOverviewResponse>
+
+    @GET("launchpad/companies")
+    suspend fun getCompanyTracks(): ApiEnvelope<CompanyTracksResponse>
+
+    @GET("launchpad/companies/{companyKey}")
+    suspend fun getCompanyDetail(@Path("companyKey") companyKey: String, @Query("targetRole") targetRole: String? = null): ApiEnvelope<CompanyTrackDetail>
+
+    @GET("launchpad/projects")
+    suspend fun getProjectEvaluations(): ApiEnvelope<List<ProjectEvaluationItem>>
+
+    @POST("launchpad/projects/evaluate")
+    suspend fun evaluateProject(@Body payload: Map<String, @JvmSuppressWildcards Any?>): ApiEnvelope<ProjectEvaluationItem>
+
+    @DELETE("launchpad/projects/{id}")
+    suspend fun deleteProjectEvaluation(@Path("id") id: String): ApiEnvelope<Map<String, Any?>>
+
+    @GET("resume/latest")
+    suspend fun getLatestResume(): ApiEnvelope<ResumeRecord>
+
+    @POST("resume/match")
+    suspend fun matchResumeWithJd(@Body payload: Map<String, @JvmSuppressWildcards Any?>): ApiEnvelope<ResumeMatchResult>
+
+    // --- Interview Simulation Studio ---
+    @GET("interview/overview")
+    suspend fun getInterviewOverview(): ApiEnvelope<InterviewOverviewResponse>
+
+    @POST("interview/sessions")
+    suspend fun startInterviewSession(@Body payload: Map<String, @JvmSuppressWildcards Any?>): ApiEnvelope<InterviewSessionDetail>
+
+    @GET("interview/sessions/{id}")
+    suspend fun getInterviewSession(@Path("id") id: String): ApiEnvelope<InterviewSessionDetail>
+
+    @POST("interview/sessions/{id}/respond")
+    suspend fun respondInterviewTurn(@Path("id") id: String, @Body payload: Map<String, @JvmSuppressWildcards Any?>): ApiEnvelope<InterviewSessionDetail>
+
+    @POST("interview/sessions/{id}/complete")
+    suspend fun completeInterviewSession(@Path("id") id: String): ApiEnvelope<InterviewSessionDetail>
+
+    @DELETE("interview/sessions/{id}")
+    suspend fun deleteInterviewSession(@Path("id") id: String): ApiEnvelope<Map<String, Any?>>
+
+    // --- Behavioral Psychology & Productivity ---
+    @GET("behavioral/state")
+    suspend fun getBehavioralState(): ApiEnvelope<BehavioralStateResponse>
+
+    @retrofit2.http.PUT("behavioral/commitment")
+    suspend fun updateStudyCommitment(@Body payload: Map<String, @JvmSuppressWildcards Any?>): ApiEnvelope<BehavioralStateResponse>
+
+    @POST("behavioral/recovery/accept")
+    suspend fun acceptRecoveryPlan(): ApiEnvelope<BehavioralStateResponse>
+
+    @POST("behavioral/reflections")
+    suspend fun saveWeeklyReflection(@Body payload: Map<String, @JvmSuppressWildcards Any?>): ApiEnvelope<BehavioralStateResponse>
+
     // --- OAuth 2.1 Token Exchange ---
     @POST("../oauth/token")
     suspend fun exchangeOAuthToken(@Body payload: Map<String, @JvmSuppressWildcards Any?>): OAuthTokenResponse
@@ -146,6 +252,12 @@ interface PlacePrepApi {
     // --- Notifications & Profile ---
     @GET("notifications")
     suspend fun listNotifications(@Query("limit") limit: Int = 20): ApiEnvelope<List<NotificationItem>>
+
+    @POST("notifications/{id}/read")
+    suspend fun markNotificationRead(@Path("id") id: String): ApiEnvelope<Map<String, Any?>>
+
+    @POST("notifications/read-all")
+    suspend fun markAllNotificationsRead(): ApiEnvelope<Map<String, Any?>>
 
     @POST("notifications/sync")
     suspend fun syncNotifications(): NotificationSyncResult
@@ -172,6 +284,9 @@ interface PlacePrepApi {
             }
 
             val client = OkHttpClient.Builder()
+                .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(35, java.util.concurrent.TimeUnit.SECONDS)
+                .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
                 .dns(systemDnsWithGoogleFallback())
                 .addInterceptor(AuthInterceptor(sessionStore))
                 .addInterceptor(logging)
@@ -186,14 +301,16 @@ interface PlacePrepApi {
         }
 
         private fun systemDnsWithGoogleFallback(): Dns {
-            val doh = DnsOverHttps.Builder()
-                .client(OkHttpClient.Builder().build())
-                .url("https://dns.google/dns-query".toHttpUrl())
-                .bootstrapDnsHosts(
-                    InetAddress.getByName("8.8.8.8"),
-                    InetAddress.getByName("8.8.4.4"),
-                )
-                .build()
+            val doh by lazy {
+                DnsOverHttps.Builder()
+                    .client(OkHttpClient.Builder().build())
+                    .url("https://dns.google/dns-query".toHttpUrl())
+                    .bootstrapDnsHosts(
+                        InetAddress.getByName("8.8.8.8"),
+                        InetAddress.getByName("8.8.4.4"),
+                    )
+                    .build()
+            }
 
             return object : Dns {
                 override fun lookup(hostname: String): List<InetAddress> {

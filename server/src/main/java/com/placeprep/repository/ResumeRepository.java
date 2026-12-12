@@ -110,6 +110,15 @@ public class ResumeRepository {
         }
     }
 
+    public Optional<Resume> getByIdAndUser(UUID id, UUID userId) {
+        String sql = "SELECT * FROM resumes WHERE id = ? AND user_id = ?";
+        try {
+            return Optional.ofNullable(jdbcTemplate.queryForObject(sql, rowMapper, id, userId));
+        } catch (EmptyResultDataAccessException e) {
+            return Optional.empty();
+        }
+    }
+
     public List<Resume> listResumes(UUID userId) {
         String sql = "SELECT * FROM resumes WHERE user_id = ? ORDER BY created_at DESC";
         return jdbcTemplate.query(sql, rowMapper, userId);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Send } from "lucide-react";
 import ReactMarkdown from "react-markdown";
@@ -116,7 +116,7 @@ function MentorMessageContent({
               {children}
             </blockquote>
           ),
-          code: ({ inline, className, children }: any) => {
+          code: ({ inline, className, children }: { inline?: boolean; className?: string; children?: ReactNode }) => {
             const match = /language-(\w+)/.exec(className || "");
             const isCodeBlock = !inline && (Boolean(match) || String(children).includes("\n"));
 

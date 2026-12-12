@@ -742,7 +742,7 @@ export interface PrepPlan {
   status?: "assessment_pending" | "plan_ready" | string;
   researchReport?: ResearchReport | null;
   pendingBaselineAssessmentId?: string | null;
-  coreCompetencies?: Array<any>;
+  coreCompetencies?: Array<string | Record<string, unknown>>;
   verifiedSourcesCount?: number;
   seniority?: string;
   location?: string;
@@ -1166,7 +1166,9 @@ const API_BASE_URLS = resolveApiBaseUrls();
 const API_BASE_URL = API_BASE_URLS[0] || DEFAULT_API_BASE_URL;
 
 export function getBackendBaseUrl(): string {
-  const configured = (import.meta as any).env?.VITE_API_PUBLIC_URL || (import.meta as any).env?.VITE_MCP_PUBLIC_URL;
+  const configured =
+    (import.meta.env.VITE_API_PUBLIC_URL as string | undefined) ||
+    (import.meta.env.VITE_MCP_PUBLIC_URL as string | undefined);
   if (configured && /^https?:\/\//i.test(configured)) {
     return configured.replace(/\/api\/?$/, "").replace(/\/+$/, "");
   }
@@ -2174,9 +2176,9 @@ function normalizeProgressSummary(data: unknown): ProgressSummary {
   const totalHours = Number(raw.totalHoursLogged ?? raw.totalHours ?? 12.5);
   const missionsCompleted = Number(raw.missionsCompleted ?? raw.tasksCompleted ?? 0);
 
-  const rawWeekly = Array.isArray(raw.weeklyProgress) ? raw.weeklyProgress : [];
+  const rawWeekly = Array.isArray(raw.weeklyProgress) ? (raw.weeklyProgress as Array<Record<string, unknown>>) : [];
   const weeklyProgress: WeeklyProgressPoint[] = rawWeekly.length
-    ? rawWeekly.map((item: any, idx: number) => ({
+    ? rawWeekly.map((item, idx) => ({
         date: String(item.date || ""),
         day: String(item.day || ["M", "T", "W", "T", "F", "S", "S"][idx % 7]),
         missions: Number(item.missions ?? 0),
@@ -2189,9 +2191,9 @@ function normalizeProgressSummary(data: unknown): ProgressSummary {
         hours: 0,
       }));
 
-  const rawTopics = Array.isArray(raw.topicStrength) ? raw.topicStrength : [];
+  const rawTopics = Array.isArray(raw.topicStrength) ? (raw.topicStrength as Array<Record<string, unknown>>) : [];
   const topicStrength: TopicStrengthPoint[] = rawTopics.length
-    ? rawTopics.map((item: any) => ({
+    ? rawTopics.map((item) => ({
         topic: String(item.topic || "DSA"),
         strength: Number(item.strength ?? 60),
       }))
@@ -2246,9 +2248,10 @@ export async function fetchProgressSummary() {
 }
 
 export async function fetchCoachStudents() {
-  const students = await request<any[]>("/coach/students");
+  const students = await request<Array<Record<string, unknown>>>("/coach/students");
   return (Array.isArray(students) ? students : []).map((entry) => {
-    const student = entry.student || entry;
+    const student = (entry.student && typeof entry.student === "object" ? entry.student : entry) as Record<string, unknown>;
+    const progressObj = (entry.progress && typeof entry.progress === "object" ? entry.progress : {}) as Record<string, unknown>;
     return {
       ...entry,
       student,
@@ -2260,17 +2263,17 @@ export async function fetchCoachStudents() {
         invitedAt: student?.createdAt || new Date().toISOString(),
       },
       progress: {
-        streak: Number(entry.progress?.streak ?? student?.currentStreak ?? 0),
-        consistencyScore: Number(entry.progress?.consistencyScore ?? student?.consistencyScore ?? 0),
-        readinessScore: Number(entry.progress?.readinessScore ?? student?.readinessScore ?? 0),
-        solvedProblems: Number(entry.progress?.solvedProblems ?? student?.solvedProblems ?? 0),
-        averageTimePerProblem: Number(entry.progress?.averageTimePerProblem ?? 0),
-        failedAttempts: Number(entry.progress?.failedAttempts ?? 0),
-        totalHours: Number(entry.progress?.totalHours ?? 0),
-        tasksCompleted: Number(entry.progress?.tasksCompleted ?? 0),
-        statDate: entry.progress?.statDate || null,
-        weeklyProgress: Array.isArray(entry.progress?.weeklyProgress) ? entry.progress.weeklyProgress : [],
-        topicStrength: Array.isArray(entry.progress?.topicStrength) ? entry.progress.topicStrength : [],
+        streak: Number(progressObj.streak ?? student?.currentStreak ?? 0),
+        consistencyScore: Number(progressObj.consistencyScore ?? student?.consistencyScore ?? 0),
+        readinessScore: Number(progressObj.readinessScore ?? student?.readinessScore ?? 0),
+        solvedProblems: Number(progressObj.solvedProblems ?? student?.solvedProblems ?? 0),
+        averageTimePerProblem: Number(progressObj.averageTimePerProblem ?? 0),
+        failedAttempts: Number(progressObj.failedAttempts ?? 0),
+        totalHours: Number(progressObj.totalHours ?? 0),
+        tasksCompleted: Number(progressObj.tasksCompleted ?? 0),
+        statDate: progressObj.statDate || null,
+        weeklyProgress: Array.isArray(progressObj.weeklyProgress) ? progressObj.weeklyProgress : [],
+        topicStrength: Array.isArray(progressObj.topicStrength) ? progressObj.topicStrength : [],
       },
       taskSummary: entry.taskSummary || {
         userId: student?.id,
@@ -2281,9 +2284,9 @@ export async function fetchCoachStudents() {
         skipped: 0,
         overdue: 0,
       },
-      recentProofs: (Array.isArray(entry.recentProofs) ? entry.recentProofs : []).map((image: any) => ({
+      recentProofs: (Array.isArray(entry.recentProofs) ? (entry.recentProofs as Array<Record<string, unknown>>) : []).map((image) => ({
         ...image,
-        secureUrl: normalizeAssetUrl(image.secureUrl),
+        secureUrl: normalizeAssetUrl(typeof image.secureUrl === "string" ? image.secureUrl : undefined),
       })),
       progressHistory: Array.isArray(entry.progressHistory) ? entry.progressHistory : [],
       practiceCapsules: Array.isArray(entry.practiceCapsules) ? entry.practiceCapsules : [],
@@ -2716,7 +2719,7 @@ export async function registerMobileDevice(payload: {
   deviceName?: string;
   appVersion?: string;
 }) {
-  return request<{ success: boolean; data: any }>("/notifications/devices", {
+  return request<{ success: boolean; data: Record<string, unknown> }>("/notifications/devices", {
     method: "POST",
     body: JSON.stringify(payload),
   });
@@ -2863,6 +2866,472 @@ export async function scoreResumeAgainstJobDescription(payload: {
   resumeText?: string;
 }) {
   return request<ResumeJobMatchResult>("/resume/match", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+// ==================== PLACEPREP 3.0 INTELLIGENCE, LAUNCHPAD, INTERVIEW & BEHAVIORAL ====================
+
+export interface DomainMasteryItem {
+  domain: string;
+  label: string;
+  weight: number;
+  score: number | null;
+  evidenceCount: number;
+  confidenceLevel: string;
+  coveredSkills: number;
+  totalSkills: number;
+  status: string;
+}
+
+export interface SkillNodeItem {
+  skillKey: string;
+  skillName: string;
+  domain: string;
+  prerequisites: string[];
+  prerequisiteBlocked: boolean;
+  masteryScore: number;
+  confidenceLevel: string;
+  evidenceCount: number;
+  accuracyPercent: number | null;
+  avgTimeSeconds: number;
+  difficultyLevel: string;
+  status: string;
+  recurringMistakes: string[];
+  nextReviewAt: string | null;
+  resourceTitle?: string | null;
+  resourceUrl?: string | null;
+  queueBucket?: string | null;
+}
+
+export interface RecommendedActionItem {
+  type: string;
+  skillKey?: string | null;
+  title: string;
+  reason: string;
+  route: string;
+  estimatedMinutes: number;
+  impactLabel: string;
+}
+
+export interface IntelligenceOverview {
+  readinessScore: number;
+  rawDomainMastery: number;
+  coveragePercent: number;
+  coveredDomains: number;
+  totalDomains: number;
+  totalEvidenceCount: number;
+  confidenceLevel: string;
+  confidenceReason: string;
+  domains: DomainMasteryItem[];
+  skillGraph: SkillNodeItem[];
+  weakTopics: string[];
+  improvingTopics: string[];
+  masteredTopics: string[];
+  recurringMistakes: string[];
+  dueRevisionCount: number;
+  recommendedNextAction?: RecommendedActionItem | null;
+}
+
+export interface RevisionQueueResponse {
+  overdue: SkillNodeItem[];
+  due: SkillNodeItem[];
+  reinforcement: SkillNodeItem[];
+  recentlyMastered: SkillNodeItem[];
+  dueTotal: number;
+  shortRevisionSession?: {
+    estimatedMinutes: number;
+    items: SkillNodeItem[];
+  } | null;
+}
+
+export interface AdaptivePracticeResponse {
+  skill?: SkillNodeItem | null;
+  recommendedDifficulty: string;
+  resource?: {
+    title?: string | null;
+    url?: string | null;
+    provenance?: string | null;
+  } | null;
+  practiceDrill?: {
+    prompt: string;
+    hint?: string | null;
+    expectedKeyPoint?: string | null;
+    focusChecklist: string[];
+  } | null;
+  aiGenerated: boolean;
+}
+
+export interface JobApplicationItem {
+  id: string;
+  companyName: string;
+  position: string;
+  companySlug?: string | null;
+  stage: string;
+  appliedDate?: string | null;
+  nextInterviewAt?: string | null;
+  salaryCtc?: string | null;
+  location?: string | null;
+  jobUrl?: string | null;
+  notes?: string | null;
+  outcomeNotes?: string | null;
+}
+
+export interface ApplicationsOverviewResponse {
+  applications: JobApplicationItem[];
+  analytics: {
+    total: number;
+    submitted: number;
+    activePipeline: number;
+    offers: number;
+    responseRate: number;
+    offerRate: number;
+    byStage: Record<string, number>;
+  };
+}
+
+export interface CompanyStageItem {
+  stageId: string;
+  name: string;
+  studyAllocationPercent: number;
+  format: string;
+  rubricTraps: string[];
+  coreTopics: string[];
+  evidenceRefs: string[];
+}
+
+export interface VerifiedDocItem {
+  title: string;
+  url: string;
+  topic: string;
+}
+
+export interface CompanyTrackSummary {
+  companyId: string;
+  displayName: string;
+  assessmentPlatform: string;
+  stageCount: number;
+  roleSkills: string[];
+  highFrequencyLeetCodeIds: number[];
+  verifiedDocs: VerifiedDocItem[];
+  provenance: string;
+  priorityGaps: string[];
+}
+
+export interface CompanyTrackDetail {
+  companyKey: string;
+  displayName: string;
+  provenance: string;
+  provenanceDisclaimer: string;
+  assessmentPlatform: string;
+  stages: CompanyStageItem[];
+  roleSkills: string[];
+  behavioralFramework?: {
+    name: string;
+    principles: string[];
+    sampleQuestions: string[];
+  } | null;
+  highFrequencyLeetCodeIds: number[];
+  verifiedDocs: VerifiedDocItem[];
+  studentWeakTopics: string[];
+  readinessConfidence: string;
+}
+
+export interface ProjectEvaluationItem {
+  id: string;
+  projectTitle: string;
+  techStack: string[];
+  description: string;
+  repoUrl?: string | null;
+  depthScore: number;
+  impactScore: number;
+  overallScore: number;
+  missingDepth: string[];
+  suggestedBullets: string[];
+  interviewQuestions: string[];
+  summary?: string | null;
+  aiGenerated: boolean;
+  createdAt?: string | null;
+}
+
+export interface InterviewTurnEvaluation {
+  technicalCorrectness: number;
+  explanationClarity: number;
+  logicalStructure: number;
+  communication: number;
+  problemSolving: number;
+  score: number;
+  feedback: string;
+  gapSummary?: string | null;
+  followUpQuestion?: string | null;
+  followUpNeeded: boolean;
+}
+
+export interface InterviewTurnItem {
+  id: string;
+  sessionId: string;
+  turnIndex: number;
+  questionType: string;
+  skillKey?: string | null;
+  prompt: string;
+  expectedConcepts: string[];
+  userAnswer?: string | null;
+  evaluation?: InterviewTurnEvaluation | null;
+  score?: number | null;
+  answeredAt?: string | null;
+}
+
+export interface InterviewSessionDetail {
+  id: string;
+  mode: string;
+  targetRole?: string | null;
+  companyName?: string | null;
+  focusTopic?: string | null;
+  status: string;
+  currentQuestionIndex: number;
+  overallScore?: number | null;
+  technicalScore?: number | null;
+  clarityScore?: number | null;
+  structureScore?: number | null;
+  communicationScore?: number | null;
+  approachScore?: number | null;
+  recurringWeaknesses: string[];
+  actionableFeedback: string[];
+  startedAt?: string | null;
+  completedAt?: string | null;
+  turns: InterviewTurnItem[];
+}
+
+export interface InterviewOverviewResponse {
+  sessions: InterviewSessionDetail[];
+  completedCount: number;
+  averageScore?: number | null;
+  recurringWeaknesses: string[];
+  modes: string[];
+  speechDisclaimer: string;
+}
+
+export interface BehavioralStateResponse {
+  commitment: {
+    dailyGoalMinutes: number;
+    preferredWindow: string;
+    intentionIfThen: string;
+    focusPreset: string;
+    customFocusMinutes: number;
+  };
+  todayFocusMinutes: number;
+  weeklyFocusMinutes: number;
+  weeklyGoalMinutes: number;
+  goalGradientPercent: number;
+  milestoneMessage: string;
+  daysSinceLastActivity: number;
+  recoveryNeeded: boolean;
+  recoveryPrompt?: {
+    headline: string;
+    message: string;
+    recommendedMinutes: number;
+    ctaLabel: string;
+  } | null;
+  focusPresets: Array<{
+    key: string;
+    label: string;
+    workMinutes: number;
+    breakMinutes: number;
+  }>;
+  reflections: Array<{
+    id: string;
+    weekStart: string;
+    wins?: string | null;
+    blockers?: string | null;
+    adjustmentPlan?: string | null;
+    confidenceRating: number;
+    hoursCompleted: number;
+  }>;
+}
+
+export async function fetchIntelligenceOverview() {
+  return request<IntelligenceOverview>("/intelligence/overview");
+}
+
+export async function fetchRevisionQueue() {
+  return request<RevisionQueueResponse>("/intelligence/revision-queue");
+}
+
+export async function submitRevisionReview(payload: {
+  skillKey: string;
+  quality: number;
+  timeTakenSeconds?: number;
+}) {
+  return request<SkillNodeItem>("/intelligence/revision/review", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchAdaptivePracticeRecommendation(skillKey?: string) {
+  const qs = skillKey ? `?skillKey=${encodeURIComponent(skillKey)}` : "";
+  return request<AdaptivePracticeResponse>(`/intelligence/practice-recommendation${qs}`);
+}
+
+export async function fetchLaunchpadApplications() {
+  return request<ApplicationsOverviewResponse>("/launchpad/applications");
+}
+
+export async function createLaunchpadApplication(payload: {
+  companyName: string;
+  position: string;
+  stage?: string;
+  location?: string;
+  notes?: string;
+  jobUrl?: string;
+}) {
+  return request<JobApplicationItem>("/launchpad/applications", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateLaunchpadApplication(
+  id: string,
+  payload: Partial<{
+    stage: string;
+    notes: string;
+    outcomeNotes: string;
+    nextInterviewAt: string;
+    location: string;
+    salaryCtc: string;
+  }>,
+) {
+  return request<JobApplicationItem>(`/launchpad/applications/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteLaunchpadApplication(id: string) {
+  return request<{ deleted: boolean; id: string }>(`/launchpad/applications/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchLaunchpadCompanies() {
+  return request<{
+    tracks: CompanyTrackSummary[];
+    customTrackSupported: boolean;
+    provenanceNote: string;
+  }>("/launchpad/companies");
+}
+
+export async function fetchLaunchpadCompanyDetail(companyKey: string, targetRole?: string) {
+  const qs = targetRole ? `?targetRole=${encodeURIComponent(targetRole)}` : "";
+  return request<CompanyTrackDetail>(`/launchpad/companies/${encodeURIComponent(companyKey)}${qs}`);
+}
+
+export async function fetchLaunchpadProjects() {
+  return request<{ evaluations: ProjectEvaluationItem[] }>("/launchpad/projects");
+}
+
+export async function evaluateLaunchpadProject(payload: {
+  projectTitle: string;
+  techStack: string[];
+  description: string;
+  repoUrl?: string;
+}) {
+  return request<ProjectEvaluationItem>("/launchpad/projects/evaluate", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteLaunchpadProject(id: string) {
+  return request<{ deleted: boolean; id: string }>(`/launchpad/projects/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchInterviewOverview() {
+  return request<InterviewOverviewResponse>("/interview/overview");
+}
+
+export async function startInterviewSession(payload: {
+  mode: string;
+  companyName?: string;
+  focusTopic?: string;
+  targetRole?: string;
+}) {
+  return request<InterviewSessionDetail>("/interview/sessions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchInterviewSession(sessionId: string) {
+  return request<InterviewSessionDetail>(`/interview/sessions/${sessionId}`);
+}
+
+export async function respondInterviewSession(
+  sessionId: string,
+  payload: {
+    answer: string;
+    durationSeconds?: number;
+    wordCount?: number;
+    pauseCount?: number;
+    usedVoiceDictation?: boolean;
+  },
+) {
+  return request<{
+    session: InterviewSessionDetail;
+    evaluation: InterviewTurnEvaluation;
+    followUpTurn?: InterviewTurnItem | null;
+  }>(`/interview/sessions/${sessionId}/respond`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function completeInterviewSession(sessionId: string) {
+  return request<InterviewSessionDetail>(`/interview/sessions/${sessionId}/complete`, {
+    method: "POST",
+  });
+}
+
+export async function deleteInterviewSession(sessionId: string) {
+  return request<{ deleted: boolean; id: string }>(`/interview/sessions/${sessionId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchBehavioralState() {
+  return request<BehavioralStateResponse>("/behavioral/state");
+}
+
+export async function updateStudyCommitment(payload: {
+  dailyGoalMinutes: number;
+  preferredWindow: string;
+  intentionIfThen: string;
+  focusPreset?: string;
+  customFocusMinutes?: number;
+}) {
+  return request<BehavioralStateResponse>("/behavioral/commitment", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function acceptRecoveryPlan() {
+  return request<BehavioralStateResponse>("/behavioral/recovery/accept", {
+    method: "POST",
+  });
+}
+
+export async function saveWeeklyReflection(payload: {
+  wins: string;
+  blockers: string;
+  adjustmentPlan: string;
+  confidenceRating: number;
+}) {
+  return request<BehavioralStateResponse>("/behavioral/reflections", {
     method: "POST",
     body: JSON.stringify(payload),
   });

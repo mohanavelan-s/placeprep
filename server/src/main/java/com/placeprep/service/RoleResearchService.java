@@ -459,7 +459,6 @@ public class RoleResearchService {
             }
             String host = uri.getHost();
             if (host == null) return null;
-            // Prevent SSRF: block localhost, loopback, private ranges
             if (host.equalsIgnoreCase("localhost") || host.startsWith("127.") || host.startsWith("10.") || host.startsWith("192.168.") || host.startsWith("172.16.") || host.equals("::1")) {
                 return null;
             }

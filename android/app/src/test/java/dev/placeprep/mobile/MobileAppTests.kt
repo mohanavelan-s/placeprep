@@ -369,12 +369,15 @@ class MobileAppTests {
     @Test
     fun testAllMobileTabsAreRepresentedAndDistinct() {
         val tabs = dev.placeprep.mobile.ui.MobileTab.values()
-        assertEquals(8, tabs.size)
+        assertEquals(11, tabs.size)
         assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Dashboard))
         assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Tasks))
         assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Architect))
+        assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Practice))
         assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Assessments))
         assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.CodingLab))
+        assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Launchpad))
+        assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Interview))
         assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Progress))
         assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Mentor))
         assertTrue(tabs.contains(dev.placeprep.mobile.ui.MobileTab.Settings))
@@ -453,6 +456,40 @@ class MobileAppTests {
         assertTrue(url.startsWith("https://placeprep-nine.vercel.app/mobile-google"))
         assertTrue(url.contains("state=state_xyz"))
         assertFalse(url.contains("/oauth/authorize"))
+    }
+
+    @Test
+    fun testAssessmentQuestionOptionsDoNotFalseMatchPrefix() {
+        val q = dev.placeprep.mobile.data.AssessmentQuestion(
+            id = "q1",
+            prompt = "Which data structure supports O(1) index access?",
+            options = listOf("Array", "Linked List", "Binary Tree", "Stack"),
+        )
+        assertEquals("Array", q.resolveAnswerKey("Array"))
+        assertEquals("Binary Tree", q.resolveAnswerKey("Binary Tree"))
+        assertEquals("a", q.resolveAnswerKey("A. Array"))
+    }
+
+    @Test
+    fun testCodingLanguageInfoHandlesNameAndSqlDialect() {
+        val json = """{"id":82,"name":"PostgreSQL (SQL)","key":"postgresql"}"""
+        val lang = gson.fromJson(json, dev.placeprep.mobile.data.CodingLanguageInfo::class.java)
+        assertEquals("PostgreSQL (SQL)", lang.displayLabel)
+        assertTrue(lang.resolvedIsSql)
+
+        val pyJson = """{"id":71,"name":"Python (3.8.1)","key":"python"}"""
+        val py = gson.fromJson(pyJson, dev.placeprep.mobile.data.CodingLanguageInfo::class.java)
+        assertFalse(py.resolvedIsSql)
+    }
+
+    @Test
+    fun testPlacePrep3LocalizationKeysExistAcrossLanguages() {
+        val keys = listOf("today", "practice", "launchpad", "interview_studio", "intelligence", "revision_queue", "study_goal")
+        for (lang in listOf("en", "ta", "hi")) {
+            for (k in keys) {
+                assertTrue("Key '$k' missing for $lang", MobileStrings.get(k, lang).isNotBlank())
+            }
+        }
     }
 }
 

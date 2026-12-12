@@ -15,7 +15,9 @@ export default function McpGatewayPanel({
   const [activeTab, setActiveTab] = useState<"claude" | "chatgpt" | "cursor" | "tools">("claude");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const configuredPublicUrl = (import.meta as any).env?.VITE_MCP_PUBLIC_URL || (import.meta as any).env?.VITE_API_PUBLIC_URL;
+  const configuredPublicUrl =
+    (import.meta.env.VITE_MCP_PUBLIC_URL as string | undefined) ||
+    (import.meta.env.VITE_API_PUBLIC_URL as string | undefined);
   const backendBaseUrl = getBackendBaseUrl();
   const effectiveBaseUrl = (publicUrl || configuredPublicUrl || backendBaseUrl).replace(/\/+$/, "");
 

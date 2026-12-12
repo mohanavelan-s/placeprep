@@ -25,18 +25,30 @@ public class AssessmentService {
     private final AiService aiService;
     private final JdbcTemplate jdbcTemplate;
     private final LeetCodeCatalogService leetCodeCatalogService;
+    private final IntelligenceService intelligenceService;
 
     @Autowired
     public AssessmentService(
             AssessmentRepository assessmentRepository,
             @Lazy AiService aiService,
             JdbcTemplate jdbcTemplate,
-            @Autowired(required = false) LeetCodeCatalogService leetCodeCatalogService
+            @Autowired(required = false) LeetCodeCatalogService leetCodeCatalogService,
+            @Autowired(required = false) @Lazy IntelligenceService intelligenceService
     ) {
         this.assessmentRepository = assessmentRepository;
         this.aiService = aiService;
         this.jdbcTemplate = jdbcTemplate;
         this.leetCodeCatalogService = leetCodeCatalogService != null ? leetCodeCatalogService : new LeetCodeCatalogService();
+        this.intelligenceService = intelligenceService;
+    }
+
+    public AssessmentService(
+            AssessmentRepository assessmentRepository,
+            @Lazy AiService aiService,
+            JdbcTemplate jdbcTemplate,
+            @Autowired(required = false) LeetCodeCatalogService leetCodeCatalogService
+    ) {
+        this(assessmentRepository, aiService, jdbcTemplate, leetCodeCatalogService, null);
     }
 
     public AssessmentService(
@@ -345,6 +357,27 @@ public class AssessmentService {
             qResult.put("correct", isCorrect);
             qResult.put("feedback", feedback);
             questionResults.add(qResult);
+
+            if (intelligenceService != null) {
+                int timeSec = 60;
+                if (answerStats.get(qId) instanceof Map<?, ?> qStat && qStat.get("timeSpentSeconds") instanceof Number num) {
+                    timeSec = Math.max(5, num.intValue());
+                }
+                String diff = q.get("difficulty") != null ? String.valueOf(q.get("difficulty")) : "medium";
+                intelligenceService.recordEvidence(
+                        user.getId(),
+                        topic,
+                        qType,
+                        "assessment",
+                        assessmentId,
+                        isCorrect,
+                        isCorrect ? 100.0 : 0.0,
+                        diff,
+                        timeSec,
+                        isCorrect ? null : "Incorrect " + topic + " response",
+                        feedback
+                );
+            }
         }
 
         // Multi-aspect scoring: Concept accuracy (75%) + time/stability efficiency (25%)

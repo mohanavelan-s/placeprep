@@ -1212,7 +1212,7 @@ export default function CodingLabPage() {
                   </span>
                 </div>
 
-                {!!lastResult.testResults?.length ? (
+                {lastResult.testResults && lastResult.testResults.length > 0 ? (
                   <div className="mt-3 space-y-3">
                     {lastResult.testResults.map((tc, idx) => (
                       <div key={idx} className="rounded-lg border border-border/70 bg-card/40 p-3">

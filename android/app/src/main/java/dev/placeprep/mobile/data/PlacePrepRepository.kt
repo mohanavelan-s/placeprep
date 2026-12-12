@@ -105,13 +105,15 @@ class PlacePrepRepository(
             }
     }
 
-    suspend fun loadProgress(): ProgressSummary = api.getProgressSummary().data
+    suspend fun updateAccount(updates: Map<String, Any?>): MobileUser = runApiCall { api.updateAccount(updates).data }
 
-    suspend fun loadTasks(status: String? = null, category: String? = null): List<TaskItem> {
-        return api.getTasks(status, category).data
+    suspend fun loadProgress(): ProgressSummary = runApiCall { api.getProgressSummary().data }
+
+    suspend fun loadTasks(status: String? = null, category: String? = null): List<TaskItem> = runApiCall {
+        api.getTasks(status, category).data
     }
 
-    suspend fun loadTodayTasks(): List<TaskItem> = api.getTodayTasks().data
+    suspend fun loadTodayTasks(): List<TaskItem> = runApiCall { api.getTodayTasks().data }
 
     suspend fun createTask(
         title: String,
@@ -120,8 +122,8 @@ class PlacePrepRepository(
         priority: String = "medium",
         estimatedMinutes: Int = 30,
         difficulty: String = "medium",
-    ): TaskItem {
-        return api.createTask(
+    ): TaskItem = runApiCall {
+        api.createTask(
             CreateTaskRequest(
                 title = title,
                 description = description,
@@ -133,29 +135,44 @@ class PlacePrepRepository(
         ).data
     }
 
-    suspend fun toggleTaskStatus(task: TaskItem): TaskItem {
+    suspend fun toggleTaskStatus(task: TaskItem): TaskItem = runApiCall {
         val newStatus = if (task.status.equals("completed", ignoreCase = true)) "pending" else "completed"
-        return api.updateTask(task.id, mapOf("status" to newStatus)).data
+        api.updateTask(task.id, mapOf("status" to newStatus)).data
     }
 
-    suspend fun updateTask(taskId: String, updates: Map<String, Any?>): TaskItem {
-        return api.updateTask(taskId, updates).data
+    suspend fun updateTask(taskId: String, updates: Map<String, Any?>): TaskItem = runApiCall {
+        api.updateTask(taskId, updates).data
     }
 
-    suspend fun deleteTask(taskId: String): TaskItem {
-        return api.deleteTask(taskId).data
+    suspend fun deleteTask(taskId: String): TaskItem = runApiCall {
+        api.deleteTask(taskId).data
     }
 
-    suspend fun loadLatestPrepPlan(): PrepPlan? = api.getLatestPrepPlan().data
+    suspend fun loadLatestPrepPlan(): PrepPlan? = runApiCall { api.getLatestPrepPlan().data }
+
+    suspend fun loadPrepPlanHistory(limit: Int = 10): List<PrepPlan> = runApiCall { api.getPrepPlanHistory(limit).data }
+
+    suspend fun activatePrepPlan(planId: String): PrepPlan = runApiCall {
+        api.activatePrepPlan(mapOf("planId" to planId)).data
+    }
+
+    suspend fun renamePrepPlan(planId: String, title: String): PrepPlan = runApiCall {
+        api.renamePrepPlan(mapOf("planId" to planId, "title" to title)).data
+    }
+
+    suspend fun clearPrepPlanHistory(planIds: List<String>? = null): Map<String, Any?> = runApiCall {
+        val joined = planIds?.takeIf { it.isNotEmpty() }?.joinToString(",")
+        api.clearPrepPlanHistory(joined).data
+    }
 
     suspend fun generatePrepPlan(
         targetRole: String = "Software Development Engineer",
-        companyKey: String = "google",
-        customCompanyName: String = "Google",
+        companyKey: String = "standard_sde",
+        customCompanyName: String = "",
         durationMonths: Int = 3,
         timePerDay: Int = 120,
-    ): PrepPlan {
-        return api.generatePrepPlan(
+    ): PrepPlan = runApiCall {
+        api.generatePrepPlan(
             mapOf(
                 "targetRole" to targetRole,
                 "companyKey" to companyKey,
@@ -166,12 +183,12 @@ class PlacePrepRepository(
         ).data
     }
 
-    suspend fun loadActivePowerPocket(): PowerPocketSession? = api.getActivePowerPocket().data
+    suspend fun loadActivePowerPocket(): PowerPocketSession? = runApiCall { api.getActivePowerPocket().data }
 
-    suspend fun generateQuickTask(): AiQuickTaskResult = api.generateQuickTask().data
+    suspend fun generateQuickTask(): AiQuickTaskResult = runApiCall { api.generateQuickTask().data }
 
-    suspend fun startPowerPocket(title: String?, notes: String?): PowerPocketSession {
-        return api.startPowerPocket(
+    suspend fun startPowerPocket(title: String?, notes: String?): PowerPocketSession = runApiCall {
+        api.startPowerPocket(
             PowerPocketStartRequest(
                 title = title,
                 notes = notes,
@@ -180,12 +197,12 @@ class PlacePrepRepository(
         ).data
     }
 
-    suspend fun endPowerPocket(sessionId: String): PowerPocketSession {
-        return api.endPowerPocket(sessionId).data
+    suspend fun endPowerPocket(sessionId: String): PowerPocketSession = runApiCall {
+        api.endPowerPocket(sessionId).data
     }
 
-    suspend fun getCoachHelp(topic: String, problem: String?, blockedReason: String?): AiStuckHelpResponse {
-        return api.getCoachHelp(
+    suspend fun getCoachHelp(topic: String, problem: String?, blockedReason: String?): AiStuckHelpResponse = runApiCall {
+        api.getCoachHelp(
             AiStuckHelpRequest(
                 topic = topic,
                 problem = problem,
@@ -194,8 +211,8 @@ class PlacePrepRepository(
         ).data
     }
 
-    suspend fun evaluateDaily(reflections: String?, focusScore: Int): AiDailyEvaluationResponse {
-        return api.evaluateDaily(
+    suspend fun evaluateDaily(reflections: String?, focusScore: Int): AiDailyEvaluationResponse = runApiCall {
+        api.evaluateDaily(
             AiDailyEvaluationRequest(
                 reflections = reflections,
                 focusScore = focusScore,
@@ -203,37 +220,61 @@ class PlacePrepRepository(
         ).data
     }
 
-    suspend fun loadMentorHistory(): List<MentorMessage> = api.getMentorHistory().data
+    suspend fun loadMentorHistory(): List<MentorMessage> = runApiCall { api.getMentorHistory().data }
 
-    suspend fun sendMentorMessage(message: String): MentorReply {
-        return api.sendMentorMessage(MentorMessageRequest(message)).data
+    suspend fun sendMentorMessage(message: String): MentorReply = runApiCall {
+        api.sendMentorMessage(MentorMessageRequest(message)).data
     }
 
-    suspend fun clearMentorHistory() {
+    suspend fun clearMentorHistory() = runApiCall {
         api.clearMentorHistory()
     }
 
-    suspend fun loadAssessmentsOverview(): AssessmentOverview = api.getAssessmentsOverview().data
+    suspend fun loadAssessmentsOverview(): AssessmentOverview = runApiCall { api.getAssessmentsOverview().data }
 
-    suspend fun generateAssessment(type: String = "mcq", durationMinutes: Int = 20): GenerateAssessmentResponse {
-        return api.generateAssessment(
+    suspend fun startAssessment(assessmentId: String): AssessmentSessionData = runApiCall {
+        api.startAssessment(assessmentId).data
+    }
+
+    suspend fun generateAssessment(
+        type: String = "mcq",
+        scope: String = "daily",
+        durationMinutes: Int = 20,
+    ): GenerateAssessmentResponse = runApiCall {
+        api.generateAssessment(
             mapOf(
                 "assessmentType" to type,
+                "assessmentScope" to scope,
                 "durationMinutes" to durationMinutes,
             )
         ).data
     }
 
-    suspend fun submitAssessment(assessmentId: String, answers: Map<String, String>): AssessmentSessionData {
-        return api.submitAssessment(assessmentId, mapOf("answers" to answers)).data
+    suspend fun submitAssessment(
+        assessmentId: String,
+        answers: Map<String, String>,
+        answerStats: Map<String, Any?> = emptyMap(),
+    ): AssessmentSessionData = runApiCall {
+        api.submitAssessment(
+            assessmentId,
+            mapOf("answers" to answers, "answerStats" to answerStats),
+        ).data
     }
 
-    suspend fun applyPlanUpdate(assessmentId: String): Map<String, Any?> {
-        return api.applyPlanUpdate(assessmentId).data
+    suspend fun deleteAssessment(assessmentId: String): Map<String, Any?> = runApiCall {
+        api.deleteAssessment(assessmentId).data
     }
 
-    suspend fun resolveCodingProblem(slugOrTitle: String): CodingProblemSummary {
-        return api.resolveCodingProblem(
+    suspend fun applyPlanUpdate(assessmentId: String): Map<String, Any?> = runApiCall {
+        api.applyPlanUpdate(assessmentId).data
+    }
+
+    suspend fun loadCodingLanguages(): List<CodingLanguageInfo> = runApiCall {
+        api.getCodingLanguages().data
+    }
+
+    suspend fun resolveCodingProblem(slugOrTitle: String): CodingProblemSummary = runApiCall {
+        api.resolveCodingProblem(
             mapOf(
                 "query" to slugOrTitle,
                 "slug" to slugOrTitle,
@@ -250,8 +291,8 @@ class PlacePrepRepository(
         sourceCode: String,
         stdin: String = "",
         expectedOutput: String = "",
-    ): CodingRunResult {
-        return api.runCode(
+    ): CodingRunResult = runApiCall {
+        api.runCode(
             mapOf(
                 "slug" to slugOrTitle,
                 "title" to slugOrTitle,
@@ -269,18 +310,136 @@ class PlacePrepRepository(
         sourceCode: String,
         stdin: String = "",
         expectedOutput: String = "",
-    ): CodingRunResult {
-        return api.submitCode(
+        taskId: String? = null,
+    ): CodingRunResult = runApiCall {
+        val body = mutableMapOf<String, Any?>(
+            "slug" to slugOrTitle,
+            "title" to slugOrTitle,
+            "language" to language,
+            "sourceCode" to sourceCode,
+            "stdin" to stdin,
+            "expectedOutput" to expectedOutput,
+        )
+        if (!taskId.isNullOrBlank()) body["taskId"] = taskId
+        api.submitCode(body).data
+    }
+
+    suspend fun loadCodingSubmissions(limit: Int = 15): List<CodingRunResult> = runApiCall {
+        api.getCodingSubmissions(limit).data
+    }
+
+    // --- PlacePrep 3.0 Repositories ---
+    suspend fun loadIntelligenceOverview(): IntelligenceOverview = runApiCall { api.getIntelligenceOverview().data }
+    suspend fun loadRevisionQueue(): RevisionQueueResponse = runApiCall { api.getRevisionQueue().data }
+    suspend fun submitRevisionReview(
+        skillKey: String,
+        quality: Int,
+        timeTakenSeconds: Int = 60,
+        mistakeTag: String? = null,
+    ): Map<String, Any?> = runApiCall {
+        api.submitRevisionReview(
             mapOf(
-                "slug" to slugOrTitle,
-                "title" to slugOrTitle,
-                "language" to language,
-                "sourceCode" to sourceCode,
-                "stdin" to stdin,
-                "expectedOutput" to expectedOutput,
+                "skillKey" to skillKey,
+                "quality" to quality,
+                "timeTakenSeconds" to timeTakenSeconds,
+                "mistakeTag" to mistakeTag,
             )
         ).data
     }
+    suspend fun loadAdaptivePractice(skillKey: String? = null): AdaptivePracticeResponse = runApiCall {
+        api.getAdaptivePractice(skillKey).data
+    }
+
+    suspend fun loadApplications(): ApplicationsOverviewResponse = runApiCall { api.getApplications().data }
+    suspend fun createApplication(payload: Map<String, Any?>): ApplicationsOverviewResponse = runApiCall {
+        api.createApplication(payload).data
+    }
+    suspend fun updateApplication(id: String, payload: Map<String, Any?>): ApplicationsOverviewResponse = runApiCall {
+        api.updateApplication(id, payload).data
+    }
+    suspend fun deleteApplication(id: String): ApplicationsOverviewResponse = runApiCall {
+        api.deleteApplication(id).data
+    }
+
+    suspend fun loadCompanyTracks(): CompanyTracksResponse = runApiCall { api.getCompanyTracks().data }
+    suspend fun loadCompanyDetail(companyKey: String, targetRole: String? = null): CompanyTrackDetail = runApiCall {
+        api.getCompanyDetail(companyKey, targetRole).data
+    }
+
+    suspend fun loadProjectEvaluations(): List<ProjectEvaluationItem> = runApiCall { api.getProjectEvaluations().data }
+    suspend fun evaluateProject(title: String, techStack: String, description: String, repoUrl: String?): ProjectEvaluationItem = runApiCall {
+        api.evaluateProject(
+            mapOf(
+                "projectTitle" to title,
+                "techStack" to techStack,
+                "description" to description,
+                "repoUrl" to repoUrl,
+            )
+        ).data
+    }
+    suspend fun deleteProjectEvaluation(id: String): Map<String, Any?> = runApiCall { api.deleteProjectEvaluation(id).data }
+
+    suspend fun loadLatestResume(): ResumeRecord = runApiCall { api.getLatestResume().data }
+    suspend fun matchResumeWithJd(resumeText: String?, targetRole: String?, jobDescription: String): ResumeMatchResult = runApiCall {
+        api.matchResumeWithJd(
+            mapOf(
+                "resumeText" to resumeText,
+                "targetRole" to targetRole,
+                "jobDescription" to jobDescription,
+            )
+        ).data
+    }
+
+    suspend fun loadInterviewOverview(): InterviewOverviewResponse = runApiCall { api.getInterviewOverview().data }
+    suspend fun startInterviewSession(mode: String, targetRole: String?, companyName: String?, focusTopic: String?): InterviewSessionDetail = runApiCall {
+        api.startInterviewSession(
+            mapOf(
+                "mode" to mode,
+                "targetRole" to targetRole,
+                "companyName" to companyName,
+                "focusTopic" to focusTopic,
+            )
+        ).data
+    }
+    suspend fun loadInterviewSession(id: String): InterviewSessionDetail = runApiCall { api.getInterviewSession(id).data }
+    suspend fun respondInterviewTurn(
+        sessionId: String,
+        answer: String,
+        durationSeconds: Int? = null,
+        measuredViaVoice: Boolean = false,
+        finishSession: Boolean = false,
+    ): InterviewSessionDetail = runApiCall {
+        val speech = mutableMapOf<String, Any?>("measuredViaVoice" to measuredViaVoice)
+        if (durationSeconds != null && durationSeconds > 0) {
+            speech["durationSeconds"] = durationSeconds
+        }
+        api.respondInterviewTurn(
+            sessionId,
+            mapOf(
+                "answer" to answer,
+                "speechMetrics" to speech,
+                "finishSession" to finishSession,
+            )
+        ).data
+    }
+    suspend fun completeInterviewSession(sessionId: String): InterviewSessionDetail = runApiCall {
+        api.completeInterviewSession(sessionId).data
+    }
+    suspend fun deleteInterviewSession(sessionId: String): Map<String, Any?> = runApiCall {
+        api.deleteInterviewSession(sessionId).data
+    }
+
+    suspend fun loadBehavioralState(): BehavioralStateResponse = runApiCall { api.getBehavioralState().data }
+    suspend fun updateStudyCommitment(payload: Map<String, Any?>): BehavioralStateResponse = runApiCall {
+        api.updateStudyCommitment(payload).data
+    }
+    suspend fun acceptRecoveryPlan(): BehavioralStateResponse = runApiCall { api.acceptRecoveryPlan().data }
+    suspend fun saveWeeklyReflection(payload: Map<String, Any?>): BehavioralStateResponse = runApiCall {
+        api.saveWeeklyReflection(payload).data
+    }
+
+    suspend fun markNotificationRead(id: String): Map<String, Any?> = runApiCall { api.markNotificationRead(id).data }
+    suspend fun markAllNotificationsRead(): Map<String, Any?> = runApiCall { api.markAllNotificationsRead().data }
 
     fun saveToken(token: String) {
         sessionStore.setRememberSession(true)
@@ -290,7 +449,7 @@ class PlacePrepRepository(
     fun verifyAndConsumeOAuthState(returnedState: String?): Boolean {
         val expected = sessionStore.getPendingOAuthState()
         sessionStore.clearPendingOAuth()
-        return expected.isNullOrBlank() || returnedState == expected
+        return !expected.isNullOrBlank() && returnedState == expected
     }
 
     suspend fun exchangeOAuthCode(

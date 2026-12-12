@@ -17,8 +17,10 @@ const AssessmentsPage = lazy(() => import("./pages/AssessmentsPage.tsx"));
 const AiMentorPage = lazy(() => import("./pages/AiMentorPage.tsx"));
 const AuthPage = lazy(() => import("./pages/AuthPage.tsx"));
 const BillingConfirmPage = lazy(() => import("./pages/BillingConfirmPage.tsx"));
+const CareerLaunchpadPage = lazy(() => import("./pages/CareerLaunchpadPage.tsx"));
 const CodingLabPage = lazy(() => import("./pages/CodingLabPage.tsx"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage.tsx"));
+const InterviewStudioPage = lazy(() => import("./pages/InterviewStudioPage.tsx"));
 const LandingPage = lazy(() => import("./pages/LandingPage.tsx"));
 const MobileGoogleAuthPage = lazy(() => import("./pages/MobileGoogleAuthPage.tsx"));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
@@ -192,6 +194,8 @@ function AppRoutes() {
               element={user?.role === "admin" ? <AdminConsolePage /> : <Navigate to="/dashboard" replace />}
             />
             <Route path="/progress" element={<ProgressPage />} />
+            <Route path="/launchpad" element={<CareerLaunchpadPage />} />
+            <Route path="/interview-studio" element={<InterviewStudioPage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/ai-mentor" element={<AiMentorPage />} />

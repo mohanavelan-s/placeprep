@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Briefcase,
   ClipboardList,
   ChevronRight,
   BrainCircuit,
@@ -10,6 +11,7 @@ import {
   LogOut,
   Menu,
   MessageSquareText,
+  Mic,
   Settings,
   ShieldCheck,
   UserCircle2,
@@ -45,6 +47,8 @@ const navItems = [
   { to: "/assessments", label: "Assessments", icon: ClipboardList, observerVisible: false },
   { to: "/coding-lab", label: "Coding Lab", icon: Code2, observerVisible: false },
   { to: "/tasks", label: "Tasks", icon: ListTodo, observerVisible: true },
+  { to: "/launchpad", label: "Launchpad", icon: Briefcase, observerVisible: false },
+  { to: "/interview-studio", label: "Interview Studio", icon: Mic, observerVisible: false },
   { to: "/progress", label: "Progress", icon: LineChart, observerVisible: false },
   { to: "/admin-console", label: "Admin Console", icon: ShieldCheck, observerVisible: false, adminOnly: true },
   { to: "/ai-mentor", label: "Nocturne Mentor", icon: MessageSquareText, observerVisible: true },
@@ -78,6 +82,14 @@ const pageMeta: Record<string, { title: string; description: string }> = {
   "/progress": {
     title: "Progress Intel",
     description: "Signal. Drift. Recover.",
+  },
+  "/launchpad": {
+    title: "Career Launchpad",
+    description: "Pipeline. Companies. Proof.",
+  },
+  "/interview-studio": {
+    title: "Interview Studio",
+    description: "Simulate. Critique. Refine.",
   },
   "/admin-console": {
     title: "Admin Console",

@@ -22,6 +22,7 @@ import androidx.core.view.WindowCompat
 import dev.placeprep.mobile.notification.PlacePrepNotificationManager
 import dev.placeprep.mobile.ui.MobileTab
 import dev.placeprep.mobile.ui.PlacePrepApp
+import dev.placeprep.mobile.ui.PracticeSubTab
 import dev.placeprep.mobile.ui.PlacePrepViewModel
 import dev.placeprep.mobile.util.OAuthLauncher
 
@@ -75,6 +76,7 @@ class MainActivity : ComponentActivity() {
                 onLaunchGoogleAuth = {
                     OAuthLauncher.launch(
                         context = this,
+                        sessionStore = (application as PlacePrepApplication).sessionStore,
                         authTabLauncher = authTabLauncher,
                     )
                 },
@@ -109,6 +111,10 @@ class MainActivity : ComponentActivity() {
 
     private fun setupNetworkMonitoring() {
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val activeCaps = connectivityManager?.activeNetwork?.let { connectivityManager?.getNetworkCapabilities(it) }
+        val initiallyConnected = activeCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        viewModel.setOfflineState(!initiallyConnected)
+
         val request = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .build()
@@ -192,9 +198,12 @@ class MainActivity : ComponentActivity() {
         when {
             clean.startsWith("task") -> viewModel.navigateToRoute(MobileTab.Tasks)
             clean.startsWith("prep-architect") || clean.startsWith("architect") || clean.startsWith("curriculum") -> viewModel.navigateToRoute(MobileTab.Architect)
-            clean.startsWith("assessment") -> viewModel.navigateToRoute(MobileTab.Assessments)
-            clean.startsWith("coding") || clean.startsWith("code") -> viewModel.navigateToRoute(MobileTab.CodingLab)
-            clean.startsWith("progress") || clean.startsWith("analytic") -> viewModel.navigateToRoute(MobileTab.Progress)
+            clean.startsWith("assessment") -> viewModel.navigateToPractice(PracticeSubTab.Assessments)
+            clean.startsWith("coding") || clean.startsWith("code") -> viewModel.navigateToPractice(PracticeSubTab.CodingLab)
+            clean.startsWith("practice") || clean.startsWith("revision") -> viewModel.navigateToRoute(MobileTab.Practice)
+            clean.startsWith("launchpad") || clean.startsWith("resume") || clean.startsWith("application") -> viewModel.navigateToRoute(MobileTab.Launchpad)
+            clean.startsWith("interview") -> viewModel.navigateToRoute(MobileTab.Interview)
+            clean.startsWith("progress") || clean.startsWith("analytic") || clean.startsWith("intelligence") -> viewModel.navigateToRoute(MobileTab.Progress)
             clean.startsWith("mentor") || clean.startsWith("coach") || clean.startsWith("ai") -> viewModel.navigateToRoute(MobileTab.Mentor)
             clean.startsWith("setting") || clean.startsWith("profile") -> viewModel.navigateToRoute(MobileTab.Settings)
             else -> viewModel.navigateToRoute(MobileTab.Dashboard)
