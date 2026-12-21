@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "in.mvdev/placeprep",
+  "title": "PlacePrep",
+  "description": "AI-powered placement preparation and student progress management.",
+  "repository": {
+    "url": "https://github.com/mohanavelan-s/placeprep",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://placeprep-production-cc7278c1.up.railway.app/mcp"
+    }
+  ]
+}
