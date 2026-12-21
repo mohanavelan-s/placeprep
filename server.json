@@ -3,11 +3,18 @@
   "name": "in.mvdev/placeprep",
   "title": "PlacePrep",
   "description": "AI-powered placement preparation and student progress management.",
+  "websiteUrl": "https://placeprep-nine.vercel.app",
   "repository": {
     "url": "https://github.com/mohanavelan-s/placeprep",
     "source": "github"
   },
   "version": "1.0.0",
+  "icons": [
+    {
+      "src": "https://placeprep-production-cc7278c1.up.railway.app/logo.png",
+      "mimeType": "image/png"
+    }
+  ],
   "remotes": [
     {
       "type": "streamable-http",
