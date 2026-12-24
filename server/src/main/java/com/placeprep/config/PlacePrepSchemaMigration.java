@@ -189,7 +189,39 @@ public class PlacePrepSchemaMigration {
                     UNIQUE (user_id, week_start)
                 )
                 """,
-                "CREATE INDEX IF NOT EXISTS idx_weekly_reflections_user_week ON weekly_reflections(user_id, week_start DESC)"
+                "CREATE INDEX IF NOT EXISTS idx_weekly_reflections_user_week ON weekly_reflections(user_id, week_start DESC)",
+                """
+                CREATE TABLE IF NOT EXISTS oauth_clients (
+                    client_id VARCHAR(255) PRIMARY KEY,
+                    client_name VARCHAR(255),
+                    redirect_uris TEXT[] NOT NULL,
+                    grant_types TEXT[] NOT NULL DEFAULT ARRAY['authorization_code','refresh_token']::TEXT[],
+                    response_types TEXT[] NOT NULL DEFAULT ARRAY['code']::TEXT[],
+                    token_endpoint_auth_method VARCHAR(64) NOT NULL DEFAULT 'none',
+                    scope TEXT,
+                    client_uri TEXT,
+                    logo_uri TEXT,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS oauth_refresh_tokens (
+                    id UUID PRIMARY KEY,
+                    token_hash CHAR(64) NOT NULL UNIQUE,
+                    access_token_id UUID REFERENCES oauth_access_tokens(id) ON DELETE CASCADE,
+                    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    client_id VARCHAR(255) NOT NULL,
+                    resource TEXT NOT NULL,
+                    scopes TEXT[] NOT NULL,
+                    expires_at TIMESTAMPTZ NOT NULL,
+                    rotated_at TIMESTAMPTZ,
+                    revoked_at TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """,
+                "CREATE INDEX IF NOT EXISTS idx_oauth_refresh_expiry ON oauth_refresh_tokens(expires_at)",
+                "CREATE INDEX IF NOT EXISTS idx_oauth_refresh_user ON oauth_refresh_tokens(user_id)"
         );
     }
 

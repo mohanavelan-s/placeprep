@@ -25,10 +25,13 @@ const LandingPage = lazy(() => import("./pages/LandingPage.tsx"));
 const MobileGoogleAuthPage = lazy(() => import("./pages/MobileGoogleAuthPage.tsx"));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
 const PrepArchitectPage = lazy(() => import("./pages/PrepArchitectPage.tsx"));
+const PrivacyPolicyPage = lazy(() => import("./pages/PrivacyPolicyPage.tsx"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage.tsx"));
 const ProgressPage = lazy(() => import("./pages/ProgressPage.tsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.tsx"));
+const SupportPage = lazy(() => import("./pages/SupportPage.tsx"));
 const TasksPage = lazy(() => import("./pages/TasksPage.tsx"));
+const TermsOfServicePage = lazy(() => import("./pages/TermsOfServicePage.tsx"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -79,6 +82,9 @@ function TitleUpdater() {
       "/settings": "Settings",
       "/billing/confirm": "Confirm Billing",
       "/ai-mentor": "Nocturne Mentor",
+      "/privacy": "Privacy Policy",
+      "/terms": "Terms of Service",
+      "/support": "Support",
     };
     const pageName = location.pathname.startsWith("/coding-lab")
       ? pageNameMap["/coding-lab"]
@@ -120,6 +126,9 @@ function AppRoutes() {
           <Routes>
             <Route path="/" element={<LandingPage />} />
             <Route path="/welcome" element={<LandingPage />} />
+            <Route path="/privacy" element={<PrivacyPolicyPage />} />
+            <Route path="/terms" element={<TermsOfServicePage />} />
+            <Route path="/support" element={<SupportPage />} />
             <Route path="/mobile-google" element={<MobileGoogleAuthPage />} />
             <Route path="/auth" element={<AuthPage onLogin={login} onLoginWithGoogle={loginWithGoogle} onRegister={register} onEnterDemo={enterDemoMode} />} />
             <Route path="/invite" element={<AuthPage onLogin={login} onLoginWithGoogle={loginWithGoogle} onRegister={register} onEnterDemo={enterDemoMode} />} />
@@ -150,6 +159,9 @@ function AppRoutes() {
         <Routes>
           <Route path="/" element={isDemoMode ? <LandingPage /> : <Navigate to="/dashboard" replace />} />
           <Route path="/welcome" element={<LandingPage />} />
+          <Route path="/privacy" element={<PrivacyPolicyPage />} />
+          <Route path="/terms" element={<TermsOfServicePage />} />
+          <Route path="/support" element={<SupportPage />} />
           <Route path="/mobile-google" element={<MobileGoogleAuthPage />} />
           <Route
             path="/auth"
