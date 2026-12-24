@@ -28,6 +28,9 @@ public class OAuthRepository {
         public String codeChallenge;
         public String externalState;
         public String status;
+        public String csrfTokenHash;
+        /** Transient raw CSRF token returned only when the transaction is first created; never stored plaintext. */
+        public String rawCsrfToken;
         public Instant expiresAt;
     }
 
@@ -83,10 +86,14 @@ public class OAuthRepository {
     }
 
     public void insertTransaction(UUID id, String clientId, String redirectUri, List<String> scopes, String resource, String codeChallenge, String externalState, Instant expiresAt) {
+        insertTransaction(id, clientId, redirectUri, scopes, resource, codeChallenge, externalState, null, expiresAt);
+    }
+
+    public void insertTransaction(UUID id, String clientId, String redirectUri, List<String> scopes, String resource, String codeChallenge, String externalState, String csrfTokenHash, Instant expiresAt) {
         String sql = """
             INSERT INTO oauth_authorization_transactions (
-                id, client_id, redirect_uri, scopes, resource, code_challenge, external_state, expires_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                id, client_id, redirect_uri, scopes, resource, code_challenge, external_state, csrf_token_hash, expires_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """;
         jdbcTemplate.update(
                 sql,
@@ -97,6 +104,7 @@ public class OAuthRepository {
                 resource,
                 codeChallenge,
                 externalState,
+                csrfTokenHash,
                 Timestamp.from(expiresAt)
         );
     }
@@ -118,6 +126,7 @@ public class OAuthRepository {
                 t.codeChallenge = rs.getString("code_challenge");
                 t.externalState = rs.getString("external_state");
                 t.status = rs.getString("status");
+                t.csrfTokenHash = rs.getString("csrf_token_hash");
 
                 Timestamp exp = rs.getTimestamp("expires_at");
                 if (exp != null) t.expiresAt = exp.toInstant();
@@ -143,6 +152,13 @@ public class OAuthRepository {
                 "UPDATE oauth_authorization_transactions SET status = ?, completed_at = NOW() WHERE id = ?",
                 status, id
         );
+    }
+
+    public boolean completeTransactionIfPending(UUID id, String status) {
+        return jdbcTemplate.update(
+                "UPDATE oauth_authorization_transactions SET status = ?, completed_at = NOW() WHERE id = ? AND status IN ('pending_authentication', 'pending_consent')",
+                status, id
+        ) > 0;
     }
 
     public void insertAuthCode(UUID id, UUID txId, String codeHash, UUID userId, String clientId, String redirectUri, String resource, List<String> scopes, String codeChallenge, Instant expiresAt) {

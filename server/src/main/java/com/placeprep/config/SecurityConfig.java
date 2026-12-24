@@ -128,6 +128,70 @@ public class SecurityConfig {
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
-        return source;
+        return request -> {
+            if (isTopLevelOpaqueConsentFormPost(request)) {
+                return null;
+            }
+            return source.getCorsConfiguration(request);
+        };
+    }
+
+    /**
+     * Embedded authorization browsers (such as Claude's OAuth popup/webview) can serialize the
+     * Origin header as the opaque literal "null" on top-level HTML form POST navigations to
+     * /oauth/consent. We bypass CORS enforcement strictly for that single form submission path
+     * and rely on mandatory transaction-bound CSRF verification in OAuthController.consent().
+     * No Access-Control-Allow-Origin header is emitted, iframe/fetch/API requests remain blocked,
+     * and Origin: null stays rejected everywhere else (including /mcp, /api/**, /oauth/token).
+     */
+    private boolean isTopLevelOpaqueConsentFormPost(jakarta.servlet.http.HttpServletRequest request) {
+        if (!"POST".equalsIgnoreCase(request.getMethod())) {
+            return false;
+        }
+        String path = request.getServletPath();
+        if (path == null || path.isEmpty()) {
+            path = request.getRequestURI();
+        }
+        String rawUri = request.getRequestURI();
+        if (!"/oauth/consent".equals(path) || (rawUri != null && (rawUri.contains(";") || rawUri.contains("..") || rawUri.contains("//")))) {
+            return false;
+        }
+        java.util.Enumeration<String> origins = request.getHeaders("Origin");
+        if (origins == null || !origins.hasMoreElements()) {
+            return false;
+        }
+        String firstOrigin = origins.nextElement();
+        if (!"null".equals(firstOrigin) || origins.hasMoreElements()) {
+            return false;
+        }
+        String contentType = request.getContentType();
+        if (contentType == null) {
+            return false;
+        }
+        String ctLower = contentType.toLowerCase(java.util.Locale.ROOT);
+        boolean isForm = ctLower.startsWith("application/x-www-form-urlencoded")
+                || ctLower.startsWith("multipart/form-data");
+        if (!isForm) {
+            return false;
+        }
+        java.util.Enumeration<String> fetchModes = request.getHeaders("Sec-Fetch-Mode");
+        if (fetchModes != null) {
+            while (fetchModes.hasMoreElements()) {
+                String val = fetchModes.nextElement();
+                if (val != null && !val.isBlank() && !"navigate".equalsIgnoreCase(val.trim())) {
+                    return false;
+                }
+            }
+        }
+        java.util.Enumeration<String> fetchDests = request.getHeaders("Sec-Fetch-Dest");
+        if (fetchDests != null) {
+            while (fetchDests.hasMoreElements()) {
+                String val = fetchDests.nextElement();
+                if (val != null && !val.isBlank() && !"document".equalsIgnoreCase(val.trim())) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 }

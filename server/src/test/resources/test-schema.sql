@@ -861,6 +861,7 @@ CREATE TABLE IF NOT EXISTS oauth_authorization_transactions (
   id UUID PRIMARY KEY, client_id VARCHAR(255) NOT NULL, user_id UUID REFERENCES users(id) ON DELETE CASCADE,
   redirect_uri TEXT NOT NULL, scopes TEXT[] NOT NULL, resource TEXT NOT NULL, code_challenge TEXT NOT NULL,
   external_state TEXT NOT NULL, status VARCHAR(32) NOT NULL DEFAULT 'pending_authentication',
+  csrf_token_hash CHAR(64),
   expires_at TIMESTAMPTZ NOT NULL, completed_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE TABLE IF NOT EXISTS oauth_authorization_codes (

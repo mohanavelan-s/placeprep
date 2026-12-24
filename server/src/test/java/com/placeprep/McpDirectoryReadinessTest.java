@@ -461,7 +461,7 @@ public class McpDirectoryReadinessTest {
                         .param("code_challenge_method", "S256")
                         .param("scope", "placeprep.tasks.read <img src=x onerror=alert(2)>"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                .andExpect(header().string("Referrer-Policy", "same-origin"))
                 .andExpect(header().string("X-Frame-Options", "DENY"))
                 .andReturn();
         String html = authPage.getResponse().getContentAsString();
