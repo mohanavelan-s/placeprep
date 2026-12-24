@@ -410,12 +410,47 @@ public class OAuthService {
         UUID id = UUID.randomUUID();
         List<String> scopes = parseScopes(req.getParameter("scope"));
         Instant expiresAt = Instant.now().plusMillis(TX_TTL_MS);
+        byte[] csrfBytes = new byte[32];
+        new SecureRandom().nextBytes(csrfBytes);
+        String rawCsrfToken = Base64.getUrlEncoder().withoutPadding().encodeToString(csrfBytes);
+        String csrfTokenHash = sha256Hex(rawCsrfToken);
 
         oAuthRepository.insertTransaction(
-                id, clientId, redirectUri, scopes, expectedResource, codeChallenge, state, expiresAt
+                id, clientId, redirectUri, scopes, expectedResource, codeChallenge, state, csrfTokenHash, expiresAt
         );
 
-        return oAuthRepository.findTransactionById(id).orElseThrow();
+        OAuthRepository.Transaction tx = oAuthRepository.findTransactionById(id).orElseThrow();
+        tx.rawCsrfToken = rawCsrfToken;
+        return tx;
+    }
+
+    public boolean verifyConsentCsrf(OAuthRepository.Transaction tx, String submittedCsrfToken, String cookieCsrfToken) {
+        if (tx == null || tx.csrfTokenHash == null || tx.csrfTokenHash.isBlank()) {
+            return false;
+        }
+        if (submittedCsrfToken == null || submittedCsrfToken.isBlank()) {
+            return false;
+        }
+        String submittedTrimmed = submittedCsrfToken.trim();
+        String expectedHash = tx.csrfTokenHash.trim();
+        String submittedHash = sha256Hex(submittedTrimmed);
+        boolean dbMatch = MessageDigest.isEqual(
+                expectedHash.getBytes(StandardCharsets.US_ASCII),
+                submittedHash.getBytes(StandardCharsets.US_ASCII)
+        );
+        if (!dbMatch) {
+            return false;
+        }
+        // Defense in depth: when the browser also returned the HttpOnly transaction-binding cookie,
+        // require it to match the submitted form token as well. Opaque-origin webviews that strip
+        // cookies still pass via the mandatory 256-bit DB-bound form token above.
+        if (cookieCsrfToken != null && !cookieCsrfToken.isBlank()) {
+            return MessageDigest.isEqual(
+                    cookieCsrfToken.trim().getBytes(StandardCharsets.UTF_8),
+                    submittedTrimmed.getBytes(StandardCharsets.UTF_8)
+            );
+        }
+        return true;
     }
 
     public OAuthRepository.Transaction getTransaction(UUID id) {
@@ -443,8 +478,15 @@ public class OAuthService {
         }
 
         if (!approved) {
-            oAuthRepository.updateTransactionStatus(txId, "rejected");
+            if (!oAuthRepository.completeTransactionIfPending(txId, "rejected")) {
+                throw new AppException("Authorization transaction has already been completed.", HttpStatus.BAD_REQUEST);
+            }
             return Map.of("rejected", "true", "redirectUri", tx.redirectUri, "state", tx.externalState);
+        }
+
+        // Atomically claim the transaction before minting an authorization code to prevent TOCTOU replay races
+        if (!oAuthRepository.completeTransactionIfPending(txId, "code_issued")) {
+            throw new AppException("Authorization transaction has already been completed.", HttpStatus.BAD_REQUEST);
         }
 
         byte[] bytes = new byte[32];
@@ -457,8 +499,6 @@ public class OAuthService {
         oAuthRepository.insertAuthCode(
                 codeId, txId, sha256Hex(code), userId, tx.clientId, tx.redirectUri, tx.resource, tx.scopes, tx.codeChallenge, codeExpiresAt
         );
-
-        oAuthRepository.updateTransactionStatus(txId, "code_issued");
 
         return Map.of("code", code, "redirectUri", tx.redirectUri, "state", tx.externalState);
     }

@@ -221,7 +221,8 @@ public class PlacePrepSchemaMigration {
                 )
                 """,
                 "CREATE INDEX IF NOT EXISTS idx_oauth_refresh_expiry ON oauth_refresh_tokens(expires_at)",
-                "CREATE INDEX IF NOT EXISTS idx_oauth_refresh_user ON oauth_refresh_tokens(user_id)"
+                "CREATE INDEX IF NOT EXISTS idx_oauth_refresh_user ON oauth_refresh_tokens(user_id)",
+                "ALTER TABLE oauth_authorization_transactions ADD COLUMN IF NOT EXISTS csrf_token_hash CHAR(64)"
         );
     }
 

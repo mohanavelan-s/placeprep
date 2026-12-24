@@ -32,6 +32,31 @@ public class OAuthController {
     @Value("${placeprep.openai.apps-challenge-token:}")
     private String openAiAppsChallengeToken;
 
+    private static final String OAUTH_CSRF_COOKIE_NAME = "pp_oauth_csrf";
+
+    private static String extractCookie(HttpServletRequest req, String name) {
+        if (req.getCookies() == null) return null;
+        for (jakarta.servlet.http.Cookie c : req.getCookies()) {
+            if (name.equals(c.getName())) {
+                return c.getValue();
+            }
+        }
+        return null;
+    }
+
+    private static String buildCsrfCookieHeader(HttpServletRequest req, String value, int maxAgeSeconds) {
+        String proto = req.getHeader("X-Forwarded-Proto");
+        boolean isHttps = req.isSecure() || (proto != null && proto.toLowerCase(Locale.ROOT).startsWith("https"));
+        StringBuilder sb = new StringBuilder();
+        sb.append(OAUTH_CSRF_COOKIE_NAME).append("=").append(value)
+                .append("; Path=/oauth/consent; Max-Age=").append(maxAgeSeconds)
+                .append("; HttpOnly; SameSite=Lax");
+        if (isHttps) {
+            sb.append("; Secure");
+        }
+        return sb.toString();
+    }
+
     private static String escapeHtml(String value) {
         if (value == null) return "";
         return HtmlUtils.htmlEscape(value, "UTF-8");
@@ -296,6 +321,7 @@ public class OAuthController {
         String template = getAuthorizeHtmlTemplate();
         String rendered = template
                 .replace("{{TX_ID}}", escapeHtml(tx.id.toString()))
+                .replace("{{CSRF_TOKEN}}", escapeHtml(tx.rawCsrfToken != null ? tx.rawCsrfToken : ""))
                 .replace("{{RAW_CLIENT_ID}}", escapeHtml(tx.clientId != null ? tx.clientId : ""))
                 .replace("{{CLIENT_NAME}}", escapeHtml(client.name))
                 .replace("{{CLIENT_BRAND}}", escapeHtml(client.brand))
@@ -318,9 +344,10 @@ public class OAuthController {
                 .contentType(MediaType.TEXT_HTML)
                 .header("Cache-Control", "no-store")
                 .header("Pragma", "no-cache")
-                .header("Referrer-Policy", "no-referrer")
+                .header("Referrer-Policy", "same-origin")
                 .header("X-Content-Type-Options", "nosniff")
                 .header("X-Frame-Options", "DENY")
+                .header("Set-Cookie", buildCsrfCookieHeader(req, tx.rawCsrfToken != null ? tx.rawCsrfToken : "", 2 * 60 * 60))
                 .body(rendered);
     }
 
@@ -1272,6 +1299,7 @@ public class OAuthController {
                     <!-- Hidden form for Google OAuth submit -->
                     <form id="google-consent-form" method="post" action="/oauth/consent" style="display:none;">
                       <input type="hidden" name="transaction_id" value="{{TX_ID}}">
+                      <input type="hidden" name="csrf_token" value="{{CSRF_TOKEN}}">
                       <input type="hidden" name="decision" value="approve">
                       <input type="hidden" id="google-credential-input" name="google_credential" value="">
                     </form>
@@ -1279,6 +1307,7 @@ public class OAuthController {
                     <!-- Main Consent & Auth Form -->
                     <form method="post" action="/oauth/consent" id="auth-form">
                       <input type="hidden" name="transaction_id" value="{{TX_ID}}">
+                      <input type="hidden" name="csrf_token" value="{{CSRF_TOKEN}}">
                       <input type="hidden" id="session-token-input" name="session_token" value="{{SESSION_TOKEN}}">
 
                       <!-- Unauthenticated Login Box (Password / Google) -->
@@ -1751,6 +1780,7 @@ public class OAuthController {
     public Object consent(
             HttpServletRequest request,
             @RequestParam("transaction_id") UUID transactionId,
+            @RequestParam(value = "csrf_token", required = false) String csrfToken,
             @RequestParam("decision") String decision,
             @RequestParam(value = "identifier", required = false) String identifier,
             @RequestParam(value = "password", required = false) String password,
@@ -1765,11 +1795,30 @@ public class OAuthController {
                     .body(renderErrorHtml("Authorization Session Expired", "This authorization transaction has expired or is invalid. Please restart the authorization in your AI tool or client."));
         }
 
+        if (!"pending_authentication".equals(tx.status) && !"pending_consent".equals(tx.status)) {
+            return ResponseEntity.badRequest().contentType(MediaType.TEXT_HTML)
+                    .body(renderErrorHtml("Authorization Already Completed", "This authorization transaction has already been processed. Please restart authorization in your AI tool or client."));
+        }
+
+        String cookieCsrf = extractCookie(request, OAUTH_CSRF_COOKIE_NAME);
+        if (!oAuthService.verifyConsentCsrf(tx, csrfToken, cookieCsrf)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).contentType(MediaType.TEXT_HTML)
+                    .header("Cache-Control", "no-store")
+                    .header("X-Frame-Options", "DENY")
+                    .header("X-Content-Type-Options", "nosniff")
+                    .body(renderErrorHtml("Invalid Security Token", "This consent submission failed CSRF verification. Please restart the authorization flow from your AI tool or client."));
+        }
+
         if (!"approve".equalsIgnoreCase(decision)) {
             oAuthService.approve(transactionId, tx.userId, false);
             String url = tx.redirectUri + "?error=access_denied&error_description=" + URLEncoder.encode("The user denied the authorization request.", StandardCharsets.UTF_8);
             if (tx.externalState != null) url += "&state=" + URLEncoder.encode(tx.externalState, StandardCharsets.UTF_8);
-            return new RedirectView(url);
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .header("Location", url)
+                    .header("Cache-Control", "no-store")
+                    .header("Referrer-Policy", "no-referrer")
+                    .header("Set-Cookie", buildCsrfCookieHeader(request, "", 0))
+                    .build();
         }
 
         UUID userId;
@@ -1815,7 +1864,12 @@ public class OAuthController {
                 targetUrl += "&token=" + URLEncoder.encode(tokenForRedirect, StandardCharsets.UTF_8);
             }
 
-            return new RedirectView(targetUrl);
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .header("Location", targetUrl)
+                    .header("Cache-Control", "no-store")
+                    .header("Referrer-Policy", "no-referrer")
+                    .header("Set-Cookie", buildCsrfCookieHeader(request, "", 0))
+                    .build();
         } catch (Exception e) {
             return ResponseEntity.badRequest().contentType(MediaType.TEXT_HTML)
                     .body(renderErrorHtml("Authorization Error", "Failed to complete authorization: " + e.getMessage()));
