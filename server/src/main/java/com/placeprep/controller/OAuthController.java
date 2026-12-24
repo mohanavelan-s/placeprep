@@ -13,6 +13,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.view.RedirectView;
+import org.springframework.web.util.HtmlUtils;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -27,6 +28,25 @@ public class OAuthController {
 
     @Value("${placeprep.auth.google-client-id:142236988060-7stjhr2uo0nj92h94b5bds92t2qlqakp.apps.googleusercontent.com}")
     private String googleClientId;
+
+    @Value("${placeprep.openai.apps-challenge-token:}")
+    private String openAiAppsChallengeToken;
+
+    private static String escapeHtml(String value) {
+        if (value == null) return "";
+        return HtmlUtils.htmlEscape(value, "UTF-8");
+    }
+
+    @GetMapping(value = "/.well-known/openai-apps-challenge", produces = MediaType.TEXT_PLAIN_VALUE)
+    public ResponseEntity<String> getOpenAiAppsChallenge() {
+        if (openAiAppsChallengeToken == null || openAiAppsChallengeToken.isBlank()) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok()
+                .contentType(MediaType.TEXT_PLAIN)
+                .header("Cache-Control", "no-store")
+                .body(openAiAppsChallengeToken.trim());
+    }
 
     public OAuthController(OAuthService oAuthService, AuthService authService) {
         this.oAuthService = oAuthService;
@@ -60,13 +80,14 @@ public class OAuthController {
         map.put("revocation_endpoint", issuer + "/oauth/revoke");
         map.put("jwks_uri", issuer + "/oauth/jwks");
         map.put("response_types_supported", List.of("code"));
-        map.put("grant_types_supported", List.of("authorization_code"));
+        map.put("grant_types_supported", List.of("authorization_code", "refresh_token"));
         map.put("code_challenge_methods_supported", List.of("S256"));
         map.put("token_endpoint_auth_methods_supported", List.of("none"));
+        map.put("revocation_endpoint_auth_methods_supported", List.of("none"));
         map.put("scopes_supported", oAuthService.getSupportedScopes());
         map.put("registration_endpoint", issuer + "/oauth/register");
         map.put("logo_uri", baseUrl + "/logo.png");
-        map.put("service_documentation", baseUrl);
+        map.put("service_documentation", baseUrl + "/docs/mcp/tools.md");
         return map;
     }
 
@@ -147,11 +168,13 @@ public class OAuthController {
         } else if (cIdLower.contains("postman") || uriLower.contains("pstmn.io")) {
             return new ClientInfo("Postman", "Postman, Inc.", "API Client", host.isEmpty() ? "pstmn.io" : host, SVG_POSTMAN);
         } else {
-            String name = clientId;
-            if (name != null && name.length() > 20 && name.contains("-")) {
+            Optional<OAuthRepository.OAuthClient> dcr = oAuthService.findRegisteredClient(clientId);
+            String name = dcr.map(c -> c.clientName).filter(n -> n != null && !n.isBlank()).orElse(clientId);
+            if (name != null && name.length() > 36 && name.contains("-")) {
                 name = "PlacePrep MCP Connector";
             }
-            return new ClientInfo(name != null ? name : "PlacePrep MCP Connector", "PlacePrep MCP", "Verified Connector", host.isEmpty() ? "mcp-service" : host, SVG_GENERIC);
+            String badge = dcr.isPresent() ? "Registered OAuth Client" : "External MCP Client";
+            return new ClientInfo(name != null ? name : "PlacePrep MCP Connector", "PlacePrep MCP", badge, host.isEmpty() ? "mcp-service" : host, SVG_GENERIC);
         }
     }
 
@@ -211,7 +234,7 @@ public class OAuthController {
     }
 
     @GetMapping(value = "/oauth/authorize", produces = MediaType.TEXT_HTML_VALUE)
-    public String authorize(
+    public ResponseEntity<String> authorize(
             HttpServletRequest req,
             @RequestParam("response_type") String responseType,
             @RequestParam("client_id") String clientId,
@@ -232,6 +255,10 @@ public class OAuthController {
         if (tx.scopes != null) {
             for (String sc : tx.scopes) {
                 ScopeItem item = resolveScopeItem(sc);
+                String safeRawScope = escapeHtml(item.rawScope);
+                String safeTitle = escapeHtml(item.defaultTitle);
+                String safeDesc = escapeHtml(item.defaultDesc);
+                String safeType = escapeHtml(item.typeBadge);
                 scopesHtml.append(String.format("""
                     <div class="scope-card" data-scope="%s">
                       <div class="scope-row">
@@ -247,12 +274,12 @@ public class OAuthController {
                       </div>
                     </div>
                     """,
-                        item.rawScope,
+                        safeRawScope,
                         item.iconSvg,
-                        item.titleKey, item.defaultTitle,
-                        item.badgeClass, item.typeBadge.toLowerCase() + "_badge", item.typeBadge,
-                        item.descKey, item.defaultDesc,
-                        item.rawScope
+                        escapeHtml(item.titleKey), safeTitle,
+                        escapeHtml(item.badgeClass), escapeHtml(item.typeBadge.toLowerCase() + "_badge"), safeType,
+                        escapeHtml(item.descKey), safeDesc,
+                        safeRawScope
                 ));
             }
         }
@@ -262,30 +289,39 @@ public class OAuthController {
         boolean isAuthenticated = (currentUser != null);
         String userName = currentUser != null ? currentUser.getName() : "";
         String userEmail = currentUser != null ? currentUser.getEmail() : "";
-        String userInitial = (currentUser != null && !currentUser.getName().isBlank())
+        String userInitial = (currentUser != null && currentUser.getName() != null && !currentUser.getName().isBlank())
                 ? currentUser.getName().substring(0, 1).toUpperCase() : "P";
         String effectiveSessionToken = sessionTokenParam != null ? sessionTokenParam : "";
 
         String template = getAuthorizeHtmlTemplate();
-        return template
-                .replace("{{TX_ID}}", tx.id.toString())
-                .replace("{{RAW_CLIENT_ID}}", tx.clientId != null ? tx.clientId : "")
-                .replace("{{CLIENT_NAME}}", client.name)
-                .replace("{{CLIENT_BRAND}}", client.brand)
-                .replace("{{CLIENT_BADGE}}", client.badge)
-                .replace("{{CLIENT_HOST}}", client.host)
+        String rendered = template
+                .replace("{{TX_ID}}", escapeHtml(tx.id.toString()))
+                .replace("{{RAW_CLIENT_ID}}", escapeHtml(tx.clientId != null ? tx.clientId : ""))
+                .replace("{{CLIENT_NAME}}", escapeHtml(client.name))
+                .replace("{{CLIENT_BRAND}}", escapeHtml(client.brand))
+                .replace("{{CLIENT_BADGE}}", escapeHtml(client.badge))
+                .replace("{{CLIENT_HOST}}", escapeHtml(client.host))
                 .replace("{{CLIENT_ICON}}", client.iconSvg)
-                .replace("{{REDIRECT_URI}}", tx.redirectUri != null ? tx.redirectUri : "")
+                .replace("{{REDIRECT_URI}}", escapeHtml(tx.redirectUri != null ? tx.redirectUri : ""))
                 .replace("{{SCOPES_HTML}}", scopesHtml.toString())
                 .replace("{{SCOPES_COUNT}}", String.valueOf(scopeCount))
-                .replace("{{GOOGLE_CLIENT_ID}}", googleClientId)
+                .replace("{{GOOGLE_CLIENT_ID}}", escapeHtml(googleClientId))
                 .replace("{{IS_AUTHENTICATED}}", String.valueOf(isAuthenticated))
-                .replace("{{USER_NAME}}", userName)
-                .replace("{{USER_EMAIL}}", userEmail)
-                .replace("{{USER_INITIAL}}", userInitial)
-                .replace("{{SESSION_TOKEN}}", effectiveSessionToken)
+                .replace("{{USER_NAME}}", escapeHtml(userName))
+                .replace("{{USER_EMAIL}}", escapeHtml(userEmail))
+                .replace("{{USER_INITIAL}}", escapeHtml(userInitial))
+                .replace("{{SESSION_TOKEN}}", escapeHtml(effectiveSessionToken))
                 .replace("{{AUTH_SESSION_DISPLAY}}", isAuthenticated ? "flex" : "none")
                 .replace("{{LOGIN_BOX_DISPLAY}}", isAuthenticated ? "none" : "block");
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.TEXT_HTML)
+                .header("Cache-Control", "no-store")
+                .header("Pragma", "no-cache")
+                .header("Referrer-Policy", "no-referrer")
+                .header("X-Content-Type-Options", "nosniff")
+                .header("X-Frame-Options", "DENY")
+                .body(rendered);
     }
 
     private String getAuthorizeHtmlTemplate() {
@@ -1707,8 +1743,8 @@ public class OAuthController {
             </body>
             </html>
             """;
-        return template.replace("{{TITLE}}", title != null ? title : "Authentication Error")
-                       .replace("{{MESSAGE}}", message != null ? message : "An error occurred during authentication.");
+        return template.replace("{{TITLE}}", escapeHtml(title != null ? title : "Authentication Error"))
+                       .replace("{{MESSAGE}}", escapeHtml(message != null ? message : "An error occurred during authentication."));
     }
 
     @PostMapping(value = "/oauth/consent")
@@ -1787,38 +1823,59 @@ public class OAuthController {
     }
 
     @PostMapping(value = "/oauth/token", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    public Map<String, Object> token(
+    public ResponseEntity<Map<String, Object>> token(
             HttpServletRequest req,
             @RequestParam("grant_type") String grantType,
-            @RequestParam("code") String code,
-            @RequestParam("client_id") String clientId,
-            @RequestParam("redirect_uri") String redirectUri,
-            @RequestParam("code_verifier") String codeVerifier,
-            @RequestParam(value = "resource", required = false) String resource
+            @RequestParam(value = "code", required = false) String code,
+            @RequestParam(value = "client_id", required = false) String clientId,
+            @RequestParam(value = "redirect_uri", required = false) String redirectUri,
+            @RequestParam(value = "code_verifier", required = false) String codeVerifier,
+            @RequestParam(value = "resource", required = false) String resource,
+            @RequestParam(value = "refresh_token", required = false) String refreshToken
     ) {
-        return oAuthService.exchange(req, grantType, code, clientId, redirectUri, codeVerifier, resource);
+        Map<String, Object> body = oAuthService.exchange(req, grantType, code, clientId, redirectUri, codeVerifier, resource, refreshToken);
+        return ResponseEntity.ok()
+                .header("Cache-Control", "no-store")
+                .header("Pragma", "no-cache")
+                .body(body);
     }
 
     @PostMapping(value = "/oauth/token", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    public Map<String, Object> tokenJson(
+    public ResponseEntity<Map<String, Object>> tokenJson(
             HttpServletRequest req,
             @RequestBody Map<String, String> body
     ) {
-        return oAuthService.exchange(
+        Map<String, Object> resp = oAuthService.exchange(
                 req,
                 body.get("grant_type"),
                 body.get("code"),
                 body.get("client_id"),
                 body.get("redirect_uri"),
                 body.get("code_verifier"),
-                body.get("resource")
+                body.get("resource"),
+                body.get("refresh_token")
         );
+        return ResponseEntity.ok()
+                .header("Cache-Control", "no-store")
+                .header("Pragma", "no-cache")
+                .body(resp);
     }
 
-    @PostMapping(value = "/oauth/revoke", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<Map<String, Object>> revoke(@RequestParam(value = "token", required = false) String token) {
+    @PostMapping(value = "/oauth/revoke", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, Object>> revokeForm(@RequestParam(value = "token", required = false) String token) {
         oAuthService.revoke(token);
-        return ResponseEntity.ok(Map.of("success", true));
+        return ResponseEntity.ok()
+                .header("Cache-Control", "no-store")
+                .body(Map.of("success", true));
+    }
+
+    @PostMapping(value = "/oauth/revoke", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, Object>> revokeJson(@RequestBody(required = false) Map<String, Object> body) {
+        String token = body != null && body.get("token") instanceof String s ? s : null;
+        oAuthService.revoke(token);
+        return ResponseEntity.ok()
+                .header("Cache-Control", "no-store")
+                .body(Map.of("success", true));
     }
 
     @PostMapping(value = "/oauth/register", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -1826,15 +1883,10 @@ public class OAuthController {
             HttpServletRequest req,
             @RequestBody(required = false) Map<String, Object> body
     ) {
-        String clientId = "chatgpt-" + UUID.randomUUID().toString().substring(0, 8);
-        Map<String, Object> resp = new LinkedHashMap<>();
-        if (body != null) {
-            resp.putAll(body);
-        }
-        resp.put("client_id", clientId);
-        resp.put("client_id_issued_at", System.currentTimeMillis() / 1000);
-        resp.put("token_endpoint_auth_method", "none");
-        return ResponseEntity.status(HttpStatus.CREATED).body(resp);
+        Map<String, Object> resp = oAuthService.registerClient(body);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .header("Cache-Control", "no-store")
+                .body(resp);
     }
 
     // Client SVGs

@@ -74,6 +74,7 @@ public class SecurityConfig {
                                 "/mcp/**",
                                 "/api/mcp",
                                 "/api/mcp/**",
+                                "/docs/mcp/**",
                                 "/uploads/**",
                                 "/logo.svg",
                                 "/logo.png",
@@ -107,7 +108,8 @@ public class SecurityConfig {
         List<String> patterns = new java.util.ArrayList<>(List.of(
                 "http://localhost:*",
                 "http://127.0.0.1:*",
-                "https://*.vercel.app",
+                "https://placeprep-nine.vercel.app",
+                "https://placeprep.vercel.app",
                 "https://mvdev.in",
                 "https://www.mvdev.in",
                 "https://*.mvdev.in"
@@ -120,7 +122,7 @@ public class SecurityConfig {
         configuration.setAllowedOriginPatterns(patterns);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
-        configuration.setExposedHeaders(List.of("Authorization", "WWW-Authenticate", "Content-Disposition"));
+        configuration.setExposedHeaders(List.of("Authorization", "WWW-Authenticate", "Content-Disposition", "MCP-Protocol-Version"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 

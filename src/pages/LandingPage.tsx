@@ -250,6 +250,15 @@ export default function LandingPage() {
             <Link to="/auth?mode=register" className="transition-colors hover:text-[#F3F0EF]">
               Get Started
             </Link>
+            <Link to="/privacy" className="transition-colors hover:text-[#F3F0EF]">
+              Privacy
+            </Link>
+            <Link to="/terms" className="transition-colors hover:text-[#F3F0EF]">
+              Terms
+            </Link>
+            <Link to="/support" className="transition-colors hover:text-[#F3F0EF]">
+              Support
+            </Link>
           </nav>
         </div>
 

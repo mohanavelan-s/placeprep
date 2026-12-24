@@ -64,6 +64,10 @@ placeprep:
   oauth:
     private-key-pem: ${OAUTH_PRIVATE_KEY_PEM:}
     key-id: ${OAUTH_KEY_ID:placeprep-oauth-key-1}
+  openai:
+    apps-challenge-token: ${OPENAI_APPS_CHALLENGE_TOKEN:}
+  ratelimit:
+    enabled: ${PLACEPREP_RATELIMIT_ENABLED:true}
   email:
     provider: ${EMAIL_PROVIDER:resend}
     resend-api-key: ${RESEND_API_KEY:}

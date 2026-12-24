@@ -19,6 +19,17 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    @ExceptionHandler(OAuthTokenException.class)
+    public ResponseEntity<Map<String, Object>> handleOAuthTokenException(OAuthTokenException ex) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("error", ex.getError());
+        body.put("error_description", ex.getErrorDescription());
+        return ResponseEntity.status(ex.getStatus())
+                .header("Cache-Control", "no-store")
+                .header("Pragma", "no-cache")
+                .body(body);
+    }
+
     @ExceptionHandler(AppException.class)
     public ResponseEntity<Map<String, Object>> handleAppException(AppException ex) {
         Map<String, Object> body = new HashMap<>();

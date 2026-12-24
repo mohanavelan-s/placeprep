@@ -1,6 +1,8 @@
 package com.placeprep.controller;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.placeprep.exception.AppException;
 import com.placeprep.model.DailyLog;
 import com.placeprep.model.Task;
 import com.placeprep.model.User;
@@ -11,6 +13,8 @@ import com.placeprep.repository.UserRepository;
 import com.placeprep.service.*;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -18,11 +22,20 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 
 @RestController
 @RequestMapping({"/mcp", "/api/mcp"})
 public class McpController {
+
+    private static final Logger log = LoggerFactory.getLogger(McpController.class);
+    private static final List<String> SUPPORTED_PROTOCOL_VERSIONS = List.of(
+            "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"
+    );
+    private static final String LATEST_PROTOCOL_VERSION = "2025-11-25";
+    private static final String LEGACY_DEFAULT_PROTOCOL_VERSION = "2024-11-05";
+    private static final int MAX_BULK_IDS = 50;
 
     private final OAuthService oAuthService;
     private final UserRepository userRepository;
@@ -68,10 +81,16 @@ public class McpController {
     private void sendAuthChallenge(HttpServletRequest req, HttpServletResponse res, String error) {
         String metadataUrl = oAuthService.getPublicBaseUrl(req) + "/.well-known/oauth-protected-resource/mcp";
         String challenge = error != null
-                ? String.format("Bearer error=\"%s\" resource_metadata=\"%s\"", error, metadataUrl)
+                ? String.format("Bearer error=\"%s\", error_description=\"The access token expired or is invalid. Please reconnect.\", resource_metadata=\"%s\"", error, metadataUrl)
                 : String.format("Bearer resource_metadata=\"%s\"", metadataUrl);
 
         res.setHeader("WWW-Authenticate", challenge);
+    }
+
+    private ResponseEntity<Map<String, Object>> jsonResponse(HttpStatus status, Map<String, Object> body) {
+        return ResponseEntity.status(status)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body);
     }
 
     private ResponseEntity<Map<String, Object>> buildJsonRpcAuthError(HttpServletRequest req, HttpServletResponse res, String error, Object id) {
@@ -83,13 +102,41 @@ public class McpController {
                 "message", "OAuth bearer authentication is required to access PlacePrep MCP."
         ));
         errResponse.put("id", id);
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(errResponse);
+        return jsonResponse(HttpStatus.UNAUTHORIZED, errResponse);
+    }
+
+    private static Map<String, Object> toolAnnotations(String title, boolean readOnly, boolean destructive, boolean idempotent, boolean openWorld) {
+        Map<String, Object> ann = new LinkedHashMap<>();
+        ann.put("title", title);
+        ann.put("readOnlyHint", readOnly);
+        ann.put("destructiveHint", destructive);
+        ann.put("idempotentHint", idempotent);
+        ann.put("openWorldHint", openWorld);
+        return ann;
+    }
+
+    private static Map<String, Object> buildTool(
+            String name,
+            String title,
+            String description,
+            Map<String, Object> inputSchema,
+            boolean readOnly,
+            boolean destructive,
+            boolean idempotent,
+            boolean openWorld
+    ) {
+        Map<String, Object> tool = new LinkedHashMap<>();
+        tool.put("name", name);
+        tool.put("title", title);
+        tool.put("description", description);
+        tool.put("inputSchema", inputSchema);
+        tool.put("annotations", toolAnnotations(title, readOnly, destructive, idempotent, openWorld));
+        return tool;
     }
 
     @RequestMapping(
             method = {RequestMethod.GET, RequestMethod.POST, RequestMethod.DELETE},
-            consumes = MediaType.ALL_VALUE,
-            produces = MediaType.APPLICATION_JSON_VALUE
+            consumes = MediaType.ALL_VALUE
     )
     public ResponseEntity<Map<String, Object>> handleMcp(
             HttpServletRequest req,
@@ -97,17 +144,28 @@ public class McpController {
             @RequestBody(required = false) byte[] rawBody
     ) {
         Map<String, Object> body = null;
+        boolean parseError = false;
+        boolean invalidBatch = false;
+
         if (rawBody != null && rawBody.length > 0) {
             try {
-                @SuppressWarnings("unchecked")
-                Map<String, Object> parsed = objectMapper.readValue(rawBody, Map.class);
-                body = parsed;
+                JsonNode node = objectMapper.readTree(rawBody);
+                if (node != null && node.isArray()) {
+                    invalidBatch = true;
+                } else if (node != null && node.isObject()) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> parsed = objectMapper.convertValue(node, Map.class);
+                    body = parsed;
+                } else if (node != null && !node.isNull()) {
+                    parseError = true;
+                }
             } catch (Exception ignored) {
-                // Non-JSON probe
+                parseError = true;
             }
         }
         Object reqId = body != null ? body.get("id") : null;
 
+        // Always enforce OAuth authentication before method handling or body error details
         String authHeader = req.getHeader("Authorization");
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
             return buildJsonRpcAuthError(req, res, null, reqId);
@@ -128,9 +186,39 @@ public class McpController {
 
         User user = userOpt.get();
 
+        // Validate MCP-Protocol-Version header when provided (Streamable HTTP spec)
+        String protocolHeader = req.getHeader("MCP-Protocol-Version");
+        if (protocolHeader != null && !protocolHeader.isBlank()
+                && !SUPPORTED_PROTOCOL_VERSIONS.contains(protocolHeader.trim())) {
+            return jsonResponse(HttpStatus.BAD_REQUEST, jsonRpcError(
+                    reqId, -32600, "Unsupported MCP-Protocol-Version header: " + protocolHeader.trim()
+            ));
+        }
+
+        String httpMethod = req.getMethod();
+        if ("GET".equalsIgnoreCase(httpMethod)) {
+            return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                    .header("Allow", "POST, OPTIONS")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(jsonRpcError(null, -32600, "SSE streaming on GET /mcp is not supported. Use POST /mcp with JSON-RPC 2.0."));
+        }
+        if ("DELETE".equalsIgnoreCase(httpMethod)) {
+            return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                    .header("Allow", "POST, OPTIONS")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(jsonRpcError(null, -32600, "This MCP server is stateless and does not maintain sessions to terminate."));
+        }
+
+        if (parseError) {
+            return jsonResponse(HttpStatus.BAD_REQUEST, jsonRpcError(null, -32700, "Parse error: invalid JSON payload."));
+        }
+        if (invalidBatch) {
+            return jsonResponse(HttpStatus.BAD_REQUEST, jsonRpcError(null, -32600, "Invalid Request: JSON-RPC batching is not supported."));
+        }
+
         if (body == null) {
             String baseUrl = oAuthService.getPublicBaseUrl(req);
-            return ResponseEntity.ok(Map.of(
+            return jsonResponse(HttpStatus.OK, Map.of(
                     "status", "ok",
                     "service", "PlacePrep MCP",
                     "logo", baseUrl + "/logo.png",
@@ -138,31 +226,49 @@ public class McpController {
             ));
         }
 
-        String method = (String) body.get("method");
+        String method = body.get("method") instanceof String s ? s : null;
         Object id = body.get("id");
 
         if ("initialize".equals(method)) {
+            String requestedVersion = null;
+            if (body.get("params") instanceof Map<?, ?> paramsMap
+                    && paramsMap.get("protocolVersion") instanceof String pv
+                    && !pv.isBlank()) {
+                requestedVersion = pv.trim();
+            }
+            String negotiatedVersion;
+            if (requestedVersion == null) {
+                negotiatedVersion = LEGACY_DEFAULT_PROTOCOL_VERSION;
+            } else if (SUPPORTED_PROTOCOL_VERSIONS.contains(requestedVersion)) {
+                negotiatedVersion = requestedVersion;
+            } else {
+                negotiatedVersion = LATEST_PROTOCOL_VERSION;
+            }
+
             String baseUrl = oAuthService.getPublicBaseUrl(req);
-            return ResponseEntity.ok(jsonRpcResult(id, Map.of(
-                    "protocolVersion", "2024-11-05",
-                    "capabilities", Map.of(
-                            "tools", Map.of("listChanged", false)
-                    ),
-                    "serverInfo", Map.of(
-                            "name", "PlacePrep MCP",
-                            "title", "PlacePrep Placement Preparation MCP Server",
-                            "version", "1.0.0",
-                            "description", "Personalized placement preparation tools for tasks, readiness metrics, and coaching.",
-                            "icon", baseUrl + "/logo.png",
-                            "iconUrl", baseUrl + "/logo.png",
-                            "logoUrl", baseUrl + "/logo.png",
-                            "websiteUrl", baseUrl
-                    )
-            )));
+            return ResponseEntity.ok()
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header("MCP-Protocol-Version", negotiatedVersion)
+                    .body(jsonRpcResult(id, Map.of(
+                            "protocolVersion", negotiatedVersion,
+                            "capabilities", Map.of(
+                                    "tools", Map.of("listChanged", false)
+                            ),
+                            "serverInfo", Map.of(
+                                    "name", "PlacePrep MCP",
+                                    "title", "PlacePrep Placement Preparation MCP Server",
+                                    "version", "1.0.0",
+                                    "description", "Personalized placement preparation tools for tasks, readiness metrics, roadmaps, and daily reflections.",
+                                    "icon", baseUrl + "/logo.png",
+                                    "iconUrl", baseUrl + "/logo.png",
+                                    "logoUrl", baseUrl + "/logo.png",
+                                    "websiteUrl", baseUrl
+                            )
+                    )));
         }
 
         if ("tools/list".equals(method)) {
-            return ResponseEntity.ok(jsonRpcResult(id, Map.of(
+            return jsonResponse(HttpStatus.OK, jsonRpcResult(id, Map.of(
                     "tools", getRegisteredTools()
             )));
         }
@@ -172,73 +278,82 @@ public class McpController {
         }
 
         if ("ping".equals(method)) {
-            return ResponseEntity.ok(jsonRpcResult(id, Map.of()));
+            return jsonResponse(HttpStatus.OK, jsonRpcResult(id, Map.of()));
         }
 
         if (method != null && method.startsWith("notifications/")) {
-            return ResponseEntity.accepted().body(Map.of());
+            return ResponseEntity.accepted().build();
         }
 
-        return ResponseEntity.ok(jsonRpcError(id, -32601, "Method not found: " + method));
+        return jsonResponse(HttpStatus.OK, jsonRpcError(id, -32601, "Method not found: " + method));
     }
 
     private List<Map<String, Object>> getRegisteredTools() {
         List<Map<String, Object>> tools = new ArrayList<>();
 
-        // 1. Profile & Progress
-        tools.add(Map.of(
-                "name", "get_profile",
-                "description", "Retrieve the authenticated student's placement preparation profile, target role, deadline, streak, readiness score, consistency score, and topic strengths.",
-                "inputSchema", Map.of(
+        // 1. Profile & Progress (read-only, idempotent, closed-world)
+        tools.add(buildTool(
+                "get_profile",
+                "Get Student Profile",
+                "Retrieve the authenticated student's placement preparation profile, target role, deadline, streak, readiness score, consistency score, and topic strengths.",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(),
                         "additionalProperties", false
-                )
+                ),
+                true, false, true, false
         ));
 
-        tools.add(Map.of(
-                "name", "get_progress_summary",
-                "description", "Retrieve the student's placement readiness analytics, weekly completion velocity, topic strengths, and AI coach directive.",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "get_progress_summary",
+                "Get Progress Summary",
+                "Retrieve the student's placement readiness analytics, weekly completion velocity, topic strengths, and current preparation focus.",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(),
                         "additionalProperties", false
-                )
+                ),
+                true, false, true, false
         ));
 
-        // 2. Task Retrieval
-        tools.add(Map.of(
-                "name", "get_tasks",
-                "description", "List placement preparation tasks for the student with optional date, status, category, and limit filters.",
-                "inputSchema", Map.of(
+        // 2. Task Retrieval (read-only, idempotent, closed-world)
+        tools.add(buildTool(
+                "get_tasks",
+                "List Tasks",
+                "List placement preparation tasks for the student with optional date, status, category, and limit filters.",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(
                                 "date", Map.of("type", "string", "description", "Date filter: 'today' or specific 'YYYY-MM-DD' date"),
                                 "status", Map.of("type", "string", "enum", List.of("pending", "in_progress", "completed", "skipped"), "description", "Task status filter"),
                                 "category", Map.of("type", "string", "enum", List.of("DSA", "Core", "Project", "Aptitude", "Resume", "MockInterview", "Other"), "description", "Task category filter"),
-                                "limit", Map.of("type", "integer", "description", "Maximum number of tasks to return")
+                                "limit", Map.of("type", "integer", "minimum", 1, "maximum", 200, "description", "Maximum number of tasks to return")
                         ),
                         "additionalProperties", false
-                )
+                ),
+                true, false, true, false
         ));
 
-        tools.add(Map.of(
-                "name", "get_task",
-                "description", "Retrieve full details of a specific placement preparation task owned by the student by its unique UUID.",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "get_task",
+                "Get Task",
+                "Retrieve full details of a specific placement preparation task owned by the student by its unique UUID.",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(
                                 "taskId", Map.of("type", "string", "format", "uuid", "description", "Unique UUID of the task to retrieve")
                         ),
                         "required", List.of("taskId"),
                         "additionalProperties", false
-                )
+                ),
+                true, false, true, false
         ));
 
-        tools.add(Map.of(
-                "name", "search_tasks",
-                "description", "Search the student's preparation tasks by text keyword across title, description, and subcategory, with optional status and category filters.",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "search_tasks",
+                "Search Tasks",
+                "Search the student's preparation tasks by text keyword across title, description, and subcategory, with optional status and category filters.",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(
                                 "query", Map.of("type", "string", "description", "Search text to match in task title, description, or subcategory"),
@@ -247,33 +362,37 @@ public class McpController {
                                 "limit", Map.of("type", "integer", "minimum", 1, "maximum", 100, "description", "Maximum search results (default 20)")
                         ),
                         "additionalProperties", false
-                )
+                ),
+                true, false, true, false
         ));
 
         // 3. Task Creation & Single Updates
-        tools.add(Map.of(
-                "name", "create_task",
-                "description", "Create a new placement preparation task for the student.",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "create_task",
+                "Create Task",
+                "Create a new placement preparation task for the authenticated student.",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(
-                                "title", Map.of("type", "string", "description", "Specific title of the task"),
+                                "title", Map.of("type", "string", "maxLength", 240, "description", "Specific title of the task"),
                                 "category", Map.of("type", "string", "enum", List.of("DSA", "Core", "Project", "Aptitude", "Resume", "MockInterview", "Other"), "description", "Subject category"),
                                 "difficulty", Map.of("type", "integer", "minimum", 1, "maximum", 5, "description", "Difficulty level from 1 to 5 (default 3)"),
                                 "estimatedMinutes", Map.of("type", "integer", "minimum", 5, "maximum", 480, "description", "Estimated duration in minutes (default 30)"),
                                 "priority", Map.of("type", "string", "enum", List.of("low", "medium", "high"), "description", "Priority level (default medium)"),
                                 "scheduledFor", Map.of("type", "string", "pattern", "^\\d{4}-\\d{2}-\\d{2}$", "description", "Scheduled date in YYYY-MM-DD format (defaults to today)"),
-                                "description", Map.of("type", "string", "description", "Optional task instructions or problem links")
+                                "description", Map.of("type", "string", "maxLength", 2000, "description", "Optional task instructions or problem links")
                         ),
                         "required", List.of("title"),
                         "additionalProperties", false
-                )
+                ),
+                false, false, false, false
         ));
 
-        tools.add(Map.of(
-                "name", "update_task_status",
-                "description", "Update the completion status ('pending', 'in_progress', 'completed', 'skipped') and optional time spent on an existing preparation task.",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "update_task_status",
+                "Update Task Status",
+                "Update the completion status ('pending', 'in_progress', 'completed', 'skipped') and optional time spent on an existing preparation task.",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(
                                 "taskId", Map.of("type", "string", "format", "uuid", "description", "Unique UUID of the task to update"),
@@ -282,18 +401,20 @@ public class McpController {
                         ),
                         "required", List.of("taskId", "status"),
                         "additionalProperties", false
-                )
+                ),
+                false, false, true, false
         ));
 
-        tools.add(Map.of(
-                "name", "update_task",
-                "description", "Comprehensive update of a single task's properties including title, description, category, priority, scheduled date, estimated minutes, actual minutes, difficulty, and status.",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "update_task",
+                "Update Task",
+                "Update a single task's properties including title, description, category, priority, scheduled date, estimated minutes, actual minutes, difficulty, and status.",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(
                                 "taskId", Map.of("type", "string", "format", "uuid", "description", "Unique UUID of the task to update"),
-                                "title", Map.of("type", "string", "description", "Updated title"),
-                                "description", Map.of("type", "string", "description", "Updated description or problem notes"),
+                                "title", Map.of("type", "string", "maxLength", 240, "description", "Updated title"),
+                                "description", Map.of("type", "string", "maxLength", 2000, "description", "Updated description or problem notes"),
                                 "category", Map.of("type", "string", "enum", List.of("DSA", "Core", "Project", "Aptitude", "Resume", "MockInterview", "Other")),
                                 "priority", Map.of("type", "string", "enum", List.of("low", "medium", "high")),
                                 "scheduledFor", Map.of("type", "string", "pattern", "^\\d{4}-\\d{2}-\\d{2}$", "description", "Rescheduled date in YYYY-MM-DD format"),
@@ -304,68 +425,79 @@ public class McpController {
                         ),
                         "required", List.of("taskId"),
                         "additionalProperties", false
-                )
+                ),
+                false, false, true, false
         ));
 
-        // 4. Single & Bulk Deletions
-        tools.add(Map.of(
-                "name", "delete_task",
-                "description", "DESTRUCTIVE OPERATION: Permanently delete a single preparation task owned by the student by its unique task ID.",
-                "inputSchema", Map.of(
+        // 4. Single & Bulk Deletions (destructive, idempotent, closed-world)
+        tools.add(buildTool(
+                "delete_task",
+                "Delete Task",
+                "Permanently delete a single preparation task owned by the authenticated student by its UUID. This action cannot be undone.",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(
                                 "taskId", Map.of("type", "string", "format", "uuid", "description", "Unique UUID of the task to delete")
                         ),
                         "required", List.of("taskId"),
                         "additionalProperties", false
-                )
+                ),
+                false, true, true, false
         ));
 
-        tools.add(Map.of(
-                "name", "bulk_delete_tasks",
-                "description", "DESTRUCTIVE OPERATION: Permanently delete multiple preparation tasks in bulk by their task IDs. Treats already missing or deleted IDs idempotently without failing the batch. Enforces strict student ownership verification.",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "bulk_delete_tasks",
+                "Bulk Delete Tasks",
+                "Permanently delete up to 50 preparation tasks owned by the authenticated student by UUID. Missing IDs are handled idempotently and cross-user IDs are rejected without modification.",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(
                                 "taskIds", Map.of(
                                         "type", "array",
+                                        "maxItems", MAX_BULK_IDS,
                                         "items", Map.of("type", "string", "format", "uuid"),
-                                        "description", "List of task UUIDs to permanently delete in bulk"
+                                        "description", "List of task UUIDs (max 50) to permanently delete"
                                 )
                         ),
                         "required", List.of("taskIds"),
                         "additionalProperties", false
-                )
+                ),
+                false, true, true, false
         ));
 
         // 5. Bulk Completions & Bulk Updates
-        tools.add(Map.of(
-                "name", "bulk_complete_tasks",
-                "description", "Mark multiple preparation tasks as completed in a single batch operation.",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "bulk_complete_tasks",
+                "Bulk Complete Tasks",
+                "Mark up to 50 preparation tasks owned by the authenticated student as completed in one batch.",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(
                                 "taskIds", Map.of(
                                         "type", "array",
+                                        "maxItems", MAX_BULK_IDS,
                                         "items", Map.of("type", "string", "format", "uuid"),
-                                        "description", "List of task UUIDs to mark as completed"
+                                        "description", "List of task UUIDs (max 50) to mark as completed"
                                 )
                         ),
                         "required", List.of("taskIds"),
                         "additionalProperties", false
-                )
+                ),
+                false, false, true, false
         ));
 
-        tools.add(Map.of(
-                "name", "bulk_update_tasks",
-                "description", "Reschedule or update multiple tasks at once (e.g. shift scheduled date, adjust priority, change category).",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "bulk_update_tasks",
+                "Bulk Update Tasks",
+                "Reschedule or update up to 50 preparation tasks owned by the authenticated student (date, priority, category, or status).",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(
                                 "taskIds", Map.of(
                                         "type", "array",
+                                        "maxItems", MAX_BULK_IDS,
                                         "items", Map.of("type", "string", "format", "uuid"),
-                                        "description", "List of task UUIDs to update"
+                                        "description", "List of task UUIDs (max 50) to update"
                                 ),
                                 "scheduledFor", Map.of("type", "string", "pattern", "^\\d{4}-\\d{2}-\\d{2}$", "description", "Rescheduled date in YYYY-MM-DD format"),
                                 "priority", Map.of("type", "string", "enum", List.of("low", "medium", "high"), "description", "New priority level"),
@@ -374,79 +506,91 @@ public class McpController {
                         ),
                         "required", List.of("taskIds"),
                         "additionalProperties", false
-                )
+                ),
+                false, false, true, false
         ));
 
         // 6. Prep Architect Roadmap & Plans
-        tools.add(Map.of(
-                "name", "get_prep_plan",
-                "description", "Retrieve the student's active Prep Architect preparation roadmap, including target role, weekly milestone themes, focus topics, study hours, and resources.",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "get_prep_plan",
+                "Get Active Prep Plan",
+                "Retrieve the student's active Prep Architect preparation roadmap, including target role, weekly milestone themes, focus topics, study hours, and resources.",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(),
                         "additionalProperties", false
-                )
+                ),
+                true, false, true, false
         ));
 
-        tools.add(Map.of(
-                "name", "list_prep_plans",
-                "description", "List previous and current preparation plan versions for the authenticated student.",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "list_prep_plans",
+                "List Prep Plans",
+                "List previous and current preparation plan versions for the authenticated student.",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(
                                 "limit", Map.of("type", "integer", "minimum", 1, "maximum", 20, "description", "Maximum plans to return (default 5)")
                         ),
                         "additionalProperties", false
-                )
+                ),
+                true, false, true, false
         ));
 
         // 7. Daily Reflection & Habit Logs
-        tools.add(Map.of(
-                "name", "get_daily_log",
-                "description", "Retrieve the student's daily preparation reflection log, recorded hours studied, focus minutes, mood, energy, wins, and blockers for today or a specific date.",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "get_daily_log",
+                "Get Daily Reflection Log",
+                "Retrieve the student's daily preparation reflection log, recorded hours studied, focus minutes, mood, energy, wins, and blockers for today or a specific date.",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(
                                 "date", Map.of("type", "string", "pattern", "^\\d{4}-\\d{2}-\\d{2}$", "description", "Log date in YYYY-MM-DD format (defaults to today)")
                         ),
                         "additionalProperties", false
-                )
+                ),
+                true, false, true, false
         ));
 
-        tools.add(Map.of(
-                "name", "log_daily_reflection",
-                "description", "Record or update a daily reflection log for the student (hours studied, focus minutes, wins, blockers, energy level 1-5, mood 1-5, notes).",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "log_daily_reflection",
+                "Log Daily Reflection",
+                "Create or update a daily reflection log for the student (hours studied, focus minutes, wins, blockers, energy level 1-5, mood 1-5, notes).",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(
                                 "date", Map.of("type", "string", "pattern", "^\\d{4}-\\d{2}-\\d{2}$", "description", "Log date in YYYY-MM-DD format (defaults to today)"),
                                 "hoursStudied", Map.of("type", "number", "minimum", 0, "maximum", 24, "description", "Total hours studied today"),
                                 "focusMinutes", Map.of("type", "integer", "minimum", 0, "maximum", 1440, "description", "High-focus deep work minutes"),
-                                "wins", Map.of("type", "string", "description", "Key wins or topics mastered today"),
-                                "blockers", Map.of("type", "string", "description", "Blockers or obstacles encountered"),
+                                "wins", Map.of("type", "string", "maxLength", 2000, "description", "Key wins or topics mastered today"),
+                                "blockers", Map.of("type", "string", "maxLength", 2000, "description", "Blockers or obstacles encountered"),
                                 "energy", Map.of("type", "integer", "minimum", 1, "maximum", 5, "description", "Energy level from 1 (drained) to 5 (energized)"),
                                 "mood", Map.of("type", "integer", "minimum", 1, "maximum", 5, "description", "Mood rating from 1 to 5"),
-                                "notes", Map.of("type", "string", "description", "Additional reflection notes")
+                                "notes", Map.of("type", "string", "maxLength", 4000, "description", "Additional reflection notes")
                         ),
                         "additionalProperties", false
-                )
+                ),
+                false, false, true, false
         ));
 
         // 8. Notification Settings & Testing
-        tools.add(Map.of(
-                "name", "get_notification_preferences",
-                "description", "Retrieve the student's current notification preferences (master toggle, email alerts enabled, browser alerts enabled, permissions).",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "get_notification_preferences",
+                "Get Notification Preferences",
+                "Retrieve the student's current notification preferences (master toggle, email alerts enabled, browser alerts enabled, permissions).",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(),
                         "additionalProperties", false
-                )
+                ),
+                true, false, true, false
         ));
 
-        tools.add(Map.of(
-                "name", "update_notification_preferences",
-                "description", "Update the student's notification settings (enable/disable email alerts, enable/disable notifications).",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "update_notification_preferences",
+                "Update Notification Preferences",
+                "Update the student's notification settings (enable or disable master notifications, email alerts, or browser alerts).",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(
                                 "notificationsEnabled", Map.of("type", "boolean", "description", "Master switch for all notifications"),
@@ -454,17 +598,20 @@ public class McpController {
                                 "notificationBrowserEnabled", Map.of("type", "boolean", "description", "Enable browser push notifications")
                         ),
                         "additionalProperties", false
-                )
+                ),
+                false, false, true, false
         ));
 
-        tools.add(Map.of(
-                "name", "send_test_notification",
-                "description", "Dispatch a live test notification signal across the student's active delivery channels (in-app, browser web push, and email).",
-                "inputSchema", Map.of(
+        tools.add(buildTool(
+                "send_test_notification",
+                "Send Test Notification",
+                "Send a test notification to the student's own configured delivery channels (in-app, browser web push, and email).",
+                Map.of(
                         "type", "object",
                         "properties", Map.of(),
                         "additionalProperties", false
-                )
+                ),
+                false, false, false, true
         ));
 
         return tools;
@@ -472,14 +619,14 @@ public class McpController {
 
     @SuppressWarnings("unchecked")
     private ResponseEntity<Map<String, Object>> handleToolCall(Object id, User user, OAuthService.OAuthPrincipal principal, Map<String, Object> body) {
-        Map<String, Object> params = (Map<String, Object>) body.get("params");
-        if (params == null || !params.containsKey("name")) {
-            return ResponseEntity.ok(jsonRpcError(id, -32602, "Missing tool name in params"));
+        Object rawParams = body.get("params");
+        if (!(rawParams instanceof Map<?, ?>) || !((Map<?, ?>) rawParams).containsKey("name")
+                || !(((Map<?, ?>) rawParams).get("name") instanceof String toolName) || toolName.isBlank()) {
+            return jsonResponse(HttpStatus.OK, jsonRpcError(id, -32602, "Missing or invalid tool name in params"));
         }
-
-        String toolName = (String) params.get("name");
+        Map<String, Object> params = (Map<String, Object>) rawParams;
         if (!hasToolScope(principal, toolName)) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(jsonRpcError(id, -32003,
+            return jsonResponse(HttpStatus.FORBIDDEN, jsonRpcError(id, -32003,
                     "Insufficient OAuth scope for tool '" + toolName + "'."));
         }
         Map<String, Object> args = params.containsKey("arguments") && params.get("arguments") instanceof Map
@@ -637,6 +784,9 @@ public class McpController {
                     if (rawList == null || rawList.isEmpty()) {
                         return ResponseEntity.ok(jsonRpcToolError(id, "taskIds array is required for bulk deletion."));
                     }
+                    if (rawList.size() > MAX_BULK_IDS) {
+                        return ResponseEntity.ok(jsonRpcToolError(id, "A maximum of " + MAX_BULK_IDS + " taskIds may be deleted per request."));
+                    }
 
                     List<UUID> uuids = new ArrayList<>();
                     for (Object item : rawList) {
@@ -657,6 +807,9 @@ public class McpController {
                     if (rawList == null || rawList.isEmpty()) {
                         return ResponseEntity.ok(jsonRpcToolError(id, "taskIds array is required."));
                     }
+                    if (rawList.size() > MAX_BULK_IDS) {
+                        return ResponseEntity.ok(jsonRpcToolError(id, "A maximum of " + MAX_BULK_IDS + " taskIds may be completed per request."));
+                    }
 
                     List<UUID> uuids = new ArrayList<>();
                     for (Object item : rawList) {
@@ -676,6 +829,9 @@ public class McpController {
                     List<?> rawList = args.get("taskIds") instanceof List<?> l ? l : (args.get("task_ids") instanceof List<?> l2 ? l2 : null);
                     if (rawList == null || rawList.isEmpty()) {
                         return ResponseEntity.ok(jsonRpcToolError(id, "taskIds array is required."));
+                    }
+                    if (rawList.size() > MAX_BULK_IDS) {
+                        return ResponseEntity.ok(jsonRpcToolError(id, "A maximum of " + MAX_BULK_IDS + " taskIds may be updated per request."));
                     }
 
                     List<UUID> uuids = new ArrayList<>();
@@ -838,8 +994,15 @@ public class McpController {
                     return ResponseEntity.ok(jsonRpcError(id, -32601, "Unknown tool: " + toolName));
                 }
             }
+        } catch (AppException e) {
+            return jsonResponse(HttpStatus.OK, jsonRpcToolError(id, e.getMessage()));
+        } catch (DateTimeParseException e) {
+            return jsonResponse(HttpStatus.OK, jsonRpcToolError(id, "Invalid date format. Expected YYYY-MM-DD."));
+        } catch (IllegalArgumentException e) {
+            return jsonResponse(HttpStatus.OK, jsonRpcToolError(id, "Invalid argument value: " + e.getMessage()));
         } catch (Exception e) {
-            return ResponseEntity.ok(jsonRpcToolError(id, "Error executing tool: " + e.getMessage()));
+            log.error("MCP tool '{}' execution failed for user {}: {}", toolName, user.getId(), e.getMessage(), e);
+            return jsonResponse(HttpStatus.OK, jsonRpcToolError(id, "An internal error occurred while executing '" + toolName + "'."));
         }
     }
 

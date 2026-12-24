@@ -56,6 +56,32 @@ public class OAuthRepository {
         public Instant revokedAt;
     }
 
+    public static class OAuthClient {
+        public String clientId;
+        public String clientName;
+        public List<String> redirectUris;
+        public List<String> grantTypes;
+        public List<String> responseTypes;
+        public String tokenEndpointAuthMethod;
+        public String scope;
+        public String clientUri;
+        public String logoUri;
+        public Instant createdAt;
+    }
+
+    public static class RefreshToken {
+        public UUID id;
+        public String tokenHash;
+        public UUID accessTokenId;
+        public UUID userId;
+        public String clientId;
+        public String resource;
+        public List<String> scopes;
+        public Instant expiresAt;
+        public Instant rotatedAt;
+        public Instant revokedAt;
+    }
+
     public void insertTransaction(UUID id, String clientId, String redirectUri, List<String> scopes, String resource, String codeChallenge, String externalState, Instant expiresAt) {
         String sql = """
             INSERT INTO oauth_authorization_transactions (
@@ -232,5 +258,155 @@ public class OAuthRepository {
                     tokenHash
             );
         }
+    }
+
+    public void revokeAccessTokenById(UUID tokenId) {
+        if (tokenId != null) {
+            jdbcTemplate.update(
+                    "UPDATE oauth_access_tokens SET revoked_at = NOW() WHERE id = ? AND revoked_at IS NULL",
+                    tokenId
+            );
+        }
+    }
+
+    public void insertClient(
+            String clientId,
+            String clientName,
+            List<String> redirectUris,
+            List<String> grantTypes,
+            List<String> responseTypes,
+            String tokenEndpointAuthMethod,
+            String scope,
+            String clientUri,
+            String logoUri
+    ) {
+        String sql = """
+            INSERT INTO oauth_clients (
+                client_id, client_name, redirect_uris, grant_types, response_types,
+                token_endpoint_auth_method, scope, client_uri, logo_uri
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """;
+        jdbcTemplate.update(
+                sql,
+                clientId,
+                clientName,
+                redirectUris.toArray(new String[0]),
+                grantTypes.toArray(new String[0]),
+                responseTypes.toArray(new String[0]),
+                tokenEndpointAuthMethod,
+                scope,
+                clientUri,
+                logoUri
+        );
+    }
+
+    public Optional<OAuthClient> findClientById(String clientId) {
+        String sql = "SELECT * FROM oauth_clients WHERE client_id = ?";
+        try {
+            return Optional.ofNullable(jdbcTemplate.queryForObject(sql, (rs, rowNum) -> {
+                OAuthClient c = new OAuthClient();
+                c.clientId = rs.getString("client_id");
+                c.clientName = rs.getString("client_name");
+                Array uris = rs.getArray("redirect_uris");
+                if (uris != null) c.redirectUris = Arrays.asList((String[]) uris.getArray());
+                Array gt = rs.getArray("grant_types");
+                if (gt != null) c.grantTypes = Arrays.asList((String[]) gt.getArray());
+                Array rt = rs.getArray("response_types");
+                if (rt != null) c.responseTypes = Arrays.asList((String[]) rt.getArray());
+                c.tokenEndpointAuthMethod = rs.getString("token_endpoint_auth_method");
+                c.scope = rs.getString("scope");
+                c.clientUri = rs.getString("client_uri");
+                c.logoUri = rs.getString("logo_uri");
+                Timestamp created = rs.getTimestamp("created_at");
+                if (created != null) c.createdAt = created.toInstant();
+                return c;
+            }, clientId));
+        } catch (EmptyResultDataAccessException e) {
+            return Optional.empty();
+        }
+    }
+
+    public void insertRefreshToken(
+            UUID id,
+            String tokenHash,
+            UUID accessTokenId,
+            UUID userId,
+            String clientId,
+            String resource,
+            List<String> scopes,
+            Instant expiresAt
+    ) {
+        String sql = """
+            INSERT INTO oauth_refresh_tokens (
+                id, token_hash, access_token_id, user_id, client_id, resource, scopes, expires_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """;
+        jdbcTemplate.update(
+                sql,
+                id,
+                tokenHash,
+                accessTokenId,
+                userId,
+                clientId,
+                resource,
+                scopes.toArray(new String[0]),
+                Timestamp.from(expiresAt)
+        );
+    }
+
+    public Optional<RefreshToken> findRefreshTokenByHash(String tokenHash) {
+        String sql = "SELECT * FROM oauth_refresh_tokens WHERE token_hash = ?";
+        try {
+            return Optional.ofNullable(jdbcTemplate.queryForObject(sql, (rs, rowNum) -> {
+                RefreshToken r = new RefreshToken();
+                r.id = rs.getObject("id", UUID.class);
+                r.tokenHash = rs.getString("token_hash");
+                r.accessTokenId = rs.getObject("access_token_id", UUID.class);
+                r.userId = rs.getObject("user_id", UUID.class);
+                r.clientId = rs.getString("client_id");
+                r.resource = rs.getString("resource");
+                Array sc = rs.getArray("scopes");
+                if (sc != null) r.scopes = Arrays.asList((String[]) sc.getArray());
+                Timestamp exp = rs.getTimestamp("expires_at");
+                if (exp != null) r.expiresAt = exp.toInstant();
+                Timestamp rot = rs.getTimestamp("rotated_at");
+                if (rot != null) r.rotatedAt = rot.toInstant();
+                Timestamp rev = rs.getTimestamp("revoked_at");
+                if (rev != null) r.revokedAt = rev.toInstant();
+                return r;
+            }, tokenHash));
+        } catch (EmptyResultDataAccessException e) {
+            return Optional.empty();
+        }
+    }
+
+    public boolean markRefreshTokenRotated(UUID id) {
+        return jdbcTemplate.update(
+                "UPDATE oauth_refresh_tokens SET rotated_at = NOW() WHERE id = ? AND rotated_at IS NULL AND revoked_at IS NULL",
+                id
+        ) > 0;
+    }
+
+    public void revokeRefreshTokenByHash(String tokenHash) {
+        jdbcTemplate.update(
+                "UPDATE oauth_refresh_tokens SET revoked_at = NOW() WHERE token_hash = ? AND revoked_at IS NULL",
+                tokenHash
+        );
+    }
+
+    public void revokeRefreshTokensByAccessTokenId(UUID accessTokenId) {
+        if (accessTokenId != null) {
+            jdbcTemplate.update(
+                    "UPDATE oauth_refresh_tokens SET revoked_at = NOW() WHERE access_token_id = ? AND revoked_at IS NULL",
+                    accessTokenId
+            );
+        }
+    }
+
+    public void revokeAllRefreshTokensForClient(UUID userId, String clientId) {
+        jdbcTemplate.update(
+                "UPDATE oauth_refresh_tokens SET revoked_at = NOW() WHERE user_id = ? AND client_id = ? AND revoked_at IS NULL",
+                userId, clientId
+        );
     }
 }
