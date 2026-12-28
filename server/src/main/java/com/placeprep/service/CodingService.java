@@ -882,21 +882,22 @@ public class CodingService {
                     if (tcObj != null) {
                         testCases.add(Map.of(
                                 "name", "Case " + cIdx,
-                                "input", String.valueOf(tcObj).trim(),
-                                "expectedOutput", "Accepted Output"
+                                "input", cleanText(String.valueOf(tcObj)),
+                                "expectedOutput", ""
                         ));
                         cIdx++;
                     }
                 }
             }
 
-            if (testCases.isEmpty()) {
-                testCases.add(Map.of("name", "Default Case", "input", "1", "expectedOutput", "1"));
-            }
-
             List<String> examples = new ArrayList<>();
             for (Map<String, String> tc : testCases) {
-                examples.add("Input:\n" + tc.get("input") + "\nOutput:\n" + tc.get("expectedOutput"));
+                String out = tc.get("expectedOutput");
+                if (out != null && !out.isBlank()) {
+                    examples.add("Input: " + tc.get("input") + "\nOutput: " + out);
+                } else {
+                    examples.add("Input: " + tc.get("input"));
+                }
             }
 
             List<String> constraints = new ArrayList<>();
@@ -1044,37 +1045,27 @@ public class CodingService {
                 }
             }
 
-            // Fallback test case if none parsed from HTML
+            // Fallback test case if none parsed from HTML (leave expectedOutput blank instead of fabricating text)
             if (testCases.isEmpty()) {
                 Object exTc = json.get("exampleTestcases");
                 if (exTc != null && !String.valueOf(exTc).isBlank()) {
-                    String[] lines = String.valueOf(exTc).trim().split("\n");
-                    if (lines.length >= 2) {
-                        testCases.add(Map.of(
-                                "name", "Example 1",
-                                "input", lines[0] + "\n" + lines[1],
-                                "expectedOutput", "Optimal Output"
-                        ));
-                    } else {
-                        testCases.add(Map.of(
-                                "name", "Case 1",
-                                "input", String.valueOf(exTc).trim(),
-                                "expectedOutput", "Accepted"
-                        ));
-                    }
-                } else {
                     testCases.add(Map.of(
-                            "name", "Default Case",
-                            "input", "1",
-                            "expectedOutput", "1"
+                            "name", "Case 1",
+                            "input", cleanText(String.valueOf(exTc)),
+                            "expectedOutput", ""
                     ));
                 }
             }
 
-            // Extract examples
+            // Extract examples cleanly
             List<String> examples = new ArrayList<>();
             for (Map<String, String> tc : testCases) {
-                examples.add("Input:\n" + tc.get("input") + "\nOutput:\n" + tc.get("expectedOutput"));
+                String out = tc.get("expectedOutput");
+                if (out != null && !out.isBlank()) {
+                    examples.add("Input: " + tc.get("input") + "\nOutput: " + out);
+                } else {
+                    examples.add("Input: " + tc.get("input"));
+                }
             }
 
             // Constraints

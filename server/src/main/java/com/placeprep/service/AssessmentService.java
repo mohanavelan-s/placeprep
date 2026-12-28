@@ -663,6 +663,7 @@ public class AssessmentService {
                     "prompt", "The graph traversal algorithm that finds the shortest path in an unweighted graph using a Queue is _____.",
                     "placeholder", "e.g. BFS or Breadth-First Search",
                     "correctAnswer", "BFS",
+                    "acceptedAnswers", List.of("BFS", "Breadth-First Search", "Breadth First Search"),
                     "averageTimeMinutes", 2,
                     "difficulty", "easy"
             ));
