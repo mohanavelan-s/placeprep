@@ -7,7 +7,7 @@ import {
   FolderUp,
   Loader2,
   RefreshCw,
-  Sparkles,
+  FileCheck2,
   Target,
   UploadCloud,
 } from "lucide-react";
@@ -567,7 +567,7 @@ export default function ResumeAnalysisPanel({
                 onClick={() => uploadMutation.mutate()}
                 disabled={uploadMutation.isPending}
               >
-                {uploadMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                {uploadMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileCheck2 className="h-4 w-4" />}
                 {uploadMutation.isPending ? "Analyzing..." : "Upload and analyze"}
               </Button>
 

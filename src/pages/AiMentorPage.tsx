@@ -88,7 +88,7 @@ function MentorMessageContent({
 
             let borderStyle = "border-primary/25 bg-primary/10 text-primary";
             if (isDirective) borderStyle = "border-amber-400/30 bg-amber-500/10 text-amber-200";
-            if (isRoadmap) borderStyle = "border-sky-400/30 bg-sky-500/10 text-sky-200";
+            if (isRoadmap) borderStyle = "border-white/15 bg-white/[0.04] text-[#F3EBDD]";
             if (isActions) borderStyle = "border-emerald-400/30 bg-emerald-500/10 text-emerald-200";
             if (isPitfalls) borderStyle = "border-rose-400/30 bg-rose-500/10 text-rose-200";
 

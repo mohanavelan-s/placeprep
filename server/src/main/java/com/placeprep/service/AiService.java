@@ -1524,6 +1524,566 @@ public class AiService {
         return blocks;
     }
 
+    private record RoleCurriculumProfile(
+            String roleKey,
+            String coreCategoryLabel,
+            List<String> dailyTopics,
+            List<Integer> leetCodeIds,
+            List<String> roadmapThemes,
+            List<List<String>> roadmapFocus,
+            List<Map<String, Object>> resources,
+            List<Map<String, Object>> flashcards,
+            String defaultCalibrationTopic2,
+            String defaultCalibrationDesc2
+    ) {}
+
+    private RoleCurriculumProfile resolveRoleCurriculumProfile(String targetRole, CompanyBlueprint bp) {
+        String roleLower = targetRole != null ? targetRole.toLowerCase(Locale.ROOT).trim() : "";
+        boolean isVerifiedBlueprint = (bp != null && !"standard_sde".equalsIgnoreCase(bp.companyId()) && !bp.highFrequencyLeetCodeIds().isEmpty());
+
+        boolean isDataAnalyst = roleLower.contains("data analyst") || roleLower.contains("business analyst") || roleLower.contains("bi ") || roleLower.contains("business intelligence") || roleLower.contains("analytics");
+        boolean isDataEng = roleLower.contains("data eng") || roleLower.contains("etl") || roleLower.contains("warehouse");
+        boolean isDataSci = roleLower.contains("data sci");
+        boolean isAi = !isDataEng && !isDataAnalyst && (isDataSci || roleLower.contains("ai") || roleLower.contains("machine learning") || roleLower.contains("ml") || roleLower.contains("deep learning") || roleLower.contains("nlp") || roleLower.contains("llm"));
+        boolean isSecurity = roleLower.contains("security") || roleLower.contains("cyber") || roleLower.contains("infosec") || roleLower.contains("appsec");
+        boolean isQa = roleLower.contains("qa") || roleLower.contains("sdet") || roleLower.contains("test eng") || roleLower.contains("quality");
+        boolean isDevops = roleLower.contains("devops") || roleLower.contains("sre") || roleLower.contains("cloud") || roleLower.contains("infra") || roleLower.contains("kubernetes");
+        boolean isMobile = roleLower.contains("android") || roleLower.contains("ios") || roleLower.contains("mobile") || roleLower.contains("flutter") || roleLower.contains("kotlin");
+        boolean isFullStack = roleLower.contains("full stack") || roleLower.contains("fullstack") || roleLower.contains("full-stack");
+        boolean isBackend = !isDevops && !isFullStack && (roleLower.contains("backend") || roleLower.contains("systems") || roleLower.contains("distributed") || roleLower.contains("platform") || roleLower.contains("api"));
+        boolean isFrontend = !isMobile && !isFullStack && (roleLower.contains("front") || roleLower.contains("react") || roleLower.contains("ui") || roleLower.contains("web"));
+        boolean isIntern = roleLower.contains("intern") || roleLower.contains("student") || roleLower.contains("junior") || roleLower.contains("entry") || roleLower.contains("graduate");
+
+        if (isDataAnalyst) {
+            return new RoleCurriculumProfile(
+                    "data_analyst",
+                    "SQL & Analytics",
+                    List.of(
+                            "SQL Aggregations, GROUP BY vs HAVING & CTEs",
+                            "SQL Window Functions (RANK, DENSE_RANK, LAG/LEAD)",
+                            "Descriptive Statistics, Distributions & Outlier Handling",
+                            "A/B Testing, Hypothesis Testing & p-Value Interpretation",
+                            "BI Dashboard Design (Power BI / Tableau) & KPI Storytelling"
+                    ),
+                    List.of(175, 176, 181, 182, 183),
+                    List.of(
+                            "SQL Query Mastery & Relational Joins",
+                            "Window Functions, CTEs & Data Cleaning",
+                            "Statistics, Probability & Experimentation",
+                            "Dashboards, KPI Framing & Business Case Prep"
+                    ),
+                    List.of(
+                            List.of("LEFT JOIN", "GROUP BY", "HAVING", "NULL Handling"),
+                            List.of("RANK / DENSE_RANK", "Rolling Averages", "CTEs", "Pandas Cleaning"),
+                            List.of("Median vs Mean", "Hypothesis Testing", "A/B Tests", "Conversion Funnels"),
+                            List.of("Power BI / Tableau", "KPI Definitions", "Executive Story", "Case Drills")
+                    ),
+                    List.of(
+                            Map.of("topic", "SQL & Analytical Querying", "items", List.of(
+                                    Map.of("title", "Mode SQL Tutorial — Intermediate & Window Functions", "type", "article", "url", "https://mode.com/sql-tutorial/"),
+                                    Map.of("title", "LeetCode Database Study Plan", "type", "practice", "url", "https://leetcode.com/studyplan/top-sql-50/")
+                            )),
+                            Map.of("topic", "Statistics & BI Storytelling", "items", List.of(
+                                    Map.of("title", "Khan Academy — Statistics & Probability", "type", "course", "url", "https://www.khanacademy.org/math/statistics-probability"),
+                                    Map.of("title", "Microsoft Learn — Power BI Guided Path", "type", "official", "url", "https://learn.microsoft.com/en-us/training/powerplatform/power-bi/")
+                            ))
+                    ),
+                    List.of(
+                            Map.of("topic", "SQL", "question", "What is the difference between WHERE and HAVING?", "answer", "WHERE filters individual rows before aggregation; HAVING filters grouped rows after GROUP BY executes."),
+                            Map.of("topic", "SQL", "question", "How do RANK() and DENSE_RANK() differ on tied rows?", "answer", "RANK() leaves gaps after ties (1, 1, 3); DENSE_RANK() assigns consecutive ranks without gaps (1, 1, 2)."),
+                            Map.of("topic", "Statistics", "question", "Why use the median instead of the mean for skewed metrics?", "answer", "Extreme outliers heavily pull the arithmetic mean, whereas the median (50th percentile) remains robust."),
+                            Map.of("topic", "Experimentation", "question", "What does a statistically significant p-value (< 0.05) indicate?", "answer", "Assuming the null hypothesis is true, observing a result at least as extreme has less than 5% probability.")
+                    ),
+                    "SQL Window Functions & KPI Analysis",
+                    "Practice cohort retention, LAG/LEAD deltas, and NULL-safe LEFT JOIN queries under timed conditions."
+            );
+        }
+
+        if (isDataEng) {
+            return new RoleCurriculumProfile(
+                    "data_engineer",
+                    "Data Engineering",
+                    List.of(
+                            "Dimensional Data Modeling (Star vs Snowflake Schema)",
+                            "Advanced SQL Window Functions & Query Execution Plans",
+                            "Idempotent ETL/ELT Pipelines & Backfill Strategies",
+                            "Distributed Processing (Spark Partitioning & Data Skew)",
+                            "Workflow Orchestration (Airflow DAGs, SLAs & Data Quality)"
+                    ),
+                    List.of(176, 181, 1193, 56, 1),
+                    List.of(
+                            "SQL Performance & Dimensional Modeling",
+                            "ETL/ELT Pipelines & Idempotency",
+                            "Distributed Compute, Spark & Partitioning",
+                            "Orchestration, Observability & System Design"
+                    ),
+                    List.of(
+                            List.of("Star Schema", "Query Plans", "Window Functions", "SCD Type 2"),
+                            List.of("Idempotent Loads", "Backfills", "CDC", "Schema Evolution"),
+                            List.of("Partitioning", "Broadcast Joins", "Data Skew", "Parquet/Delta"),
+                            List.of("Airflow DAGs", "Data Quality Gates", "SLAs", "Pipeline Design")
+                    ),
+                    List.of(
+                            Map.of("topic", "SQL & Data Warehousing", "items", List.of(
+                                    Map.of("title", "Use The Index, Luke! — SQL Performance", "type", "article", "url", "https://use-the-index-luke.com/"),
+                                    Map.of("title", "LeetCode Top SQL 50", "type", "practice", "url", "https://leetcode.com/studyplan/top-sql-50/")
+                            )),
+                            Map.of("topic", "Pipelines & Distributed Data", "items", List.of(
+                                    Map.of("title", "Apache Airflow Documentation", "type", "official", "url", "https://airflow.apache.org/docs/"),
+                                    Map.of("title", "Apache Spark SQL Performance Tuning", "type", "official", "url", "https://spark.apache.org/docs/latest/sql-performance-tuning.html")
+                            ))
+                    ),
+                    List.of(
+                            Map.of("topic", "ETL", "question", "Why must batch ETL jobs be idempotent?", "answer", "So retrying a failed or backfilled partition produces the exact same target state without duplicating rows."),
+                            Map.of("topic", "Modeling", "question", "When is a Star Schema preferred over Snowflake Schema?", "answer", "In OLAP warehouses when simpler joins and faster read aggregations outweigh slight dimension denormalization."),
+                            Map.of("topic", "Spark", "question", "What causes a Spark shuffle skew and how do you mitigate it?", "answer", "Uneven key distribution puts most records on one partition; mitigate via salting, filtering nulls, or broadcast joins."),
+                            Map.of("topic", "SQL", "question", "How do you safely handle NULLs when computing the second highest salary?", "answer", "Use DISTINCT + LIMIT/OFFSET wrapped in a scalar subquery or DENSE_RANK() so missing rows return NULL rather than empty sets.")
+                    ),
+                    "ETL Idempotency & Query Execution Plans",
+                    "Trace EXPLAIN ANALYZE output, verify partition pruning, and design retry-safe backfill steps."
+            );
+        }
+
+        if (isAi) {
+            return new RoleCurriculumProfile(
+                    "ai_engineer",
+                    isDataSci ? "Data Science & ML" : "AI & ML Systems",
+                    List.of(
+                            "Python Vectorization & NumPy Memory Layout",
+                            "Loss Functions, Gradient Descent & Backpropagation",
+                            "Feature Engineering & Data Pipeline Preprocessing",
+                            "Model Evaluation: Precision-Recall, ROC-AUC & Calibration",
+                            isDataSci ? "Statistical Inference, Bias-Variance & Experiment Design" : "Transformer Architecture, Attention Complexity & RAG"
+                    ),
+                    isVerifiedBlueprint ? List.of(48, 1, 56, 74, 200) : List.of(74, 1, 48, 53, 238),
+                    List.of(
+                            "Machine Learning Foundations & Matrix Algorithms",
+                            "Deep Learning Architectures & Loss Optimization",
+                            "ML Systems Design, RAG & Scalable Pipelines",
+                            "Production ML, Model Evaluation & Interview Simulation"
+                    ),
+                    List.of(
+                            List.of("NumPy Vectorization", "Feature Normalization", "Matrix Operations"),
+                            List.of("Backpropagation", "Regularization", "Transformer Attention"),
+                            List.of("RAG & Embeddings", "Data Ingestion", "Evaluation Harnesses"),
+                            List.of("Model Serving", "Latency Optimization", "A/B Testing Metrics")
+                    ),
+                    List.of(
+                            Map.of("topic", "Machine Learning & Deep Learning", "items", List.of(
+                                    Map.of("title", "Google Machine Learning Crash Course", "type", "course", "url", "https://developers.google.com/machine-learning/crash-course"),
+                                    Map.of("title", "PyTorch Official Tutorials", "type", "official", "url", "https://pytorch.org/tutorials/")
+                            )),
+                            Map.of("topic", "LLMs, RAG & Applied Evaluation", "items", List.of(
+                                    Map.of("title", "Hugging Face LLM Course", "type", "course", "url", "https://huggingface.co/learn/llm-course"),
+                                    Map.of("title", "Chip Huyen — Machine Learning Systems Design", "type", "article", "url", "https://huyenchip.com/blog/")
+                            ))
+                    ),
+                    List.of(
+                            Map.of("topic", "Evaluation", "question", "Why is Accuracy misleading on a 99:1 imbalanced fraud dataset?", "answer", "A trivial model predicting all negatives achieves 99% accuracy with 0% recall; use Precision-Recall AUC and F1 instead."),
+                            Map.of("topic", "Transformers", "question", "What is the time/memory complexity of standard self-attention with sequence length N?", "answer", "O(N^2) because every token computes pairwise attention weights against every other token."),
+                            Map.of("topic", "Optimization", "question", "Why does L1 regularization produce sparse weights while L2 shrinks weights smoothly?", "answer", "L1's diamond constraint boundary has corners on axes, driving coefficients to zero; L2 penalizes squared magnitude smoothly."),
+                            Map.of("topic", "RAG", "question", "How do you diagnose whether a RAG failure is retrieval-side or generation-side?", "answer", "Evaluate Recall@K / MRR on retrieved chunks separately from faithfulness/groundedness of the LLM answer.")
+                    ),
+                    "NumPy Vectorization & Model Evaluation Pipelines",
+                    "Drill bias-variance trade-offs, calibration curves, and precision-recall thresholds for real datasets."
+            );
+        }
+
+        if (isDevops) {
+            return new RoleCurriculumProfile(
+                    "devops_engineer",
+                    "DevOps & Cloud",
+                    List.of(
+                            "Linux Process Internals, cgroups & Networking (DNS/TLS)",
+                            "Docker Layer Caching, Multi-Stage Builds & Security",
+                            "Kubernetes Scheduling, Services, Readiness Probes & Rollouts",
+                            "Infrastructure as Code (Terraform State & Drift Control)",
+                            "CI/CD Pipelines, SLIs/SLOs & Observability (Metrics/Logs/Traces)"
+                    ),
+                    List.of(56, 200, 207, 1, 20),
+                    List.of(
+                            "Linux Internals, Networking & Containers",
+                            "Kubernetes Orchestration & Traffic Routing",
+                            "Infrastructure as Code & CI/CD Automation",
+                            "Observability, SLOs & Incident Response"
+                    ),
+                    List.of(
+                            List.of("Linux CLI", "DNS/TLS", "Docker Multi-Stage", "Interval Logs"),
+                            List.of("Pods & Deployments", "Readiness Probes", "HPA", "Ingress"),
+                            List.of("Terraform Modules", "State Locking", "GitHub Actions", "Secrets"),
+                            List.of("Prometheus/Grafana", "Error Budgets", "Postmortems", "Chaos Drills")
+                    ),
+                    List.of(
+                            Map.of("topic", "Containers & Kubernetes", "items", List.of(
+                                    Map.of("title", "Kubernetes Official Basics Tutorial", "type", "official", "url", "https://kubernetes.io/docs/tutorials/kubernetes-basics/"),
+                                    Map.of("title", "Docker Best Practices Guide", "type", "official", "url", "https://docs.docker.com/build/building/best-practices/")
+                            )),
+                            Map.of("topic", "SRE & Cloud Engineering", "items", List.of(
+                                    Map.of("title", "Google SRE Book (Free Online)", "type", "book", "url", "https://sre.google/sre-book/table-of-contents/"),
+                                    Map.of("title", "Terraform Official Documentation", "type", "official", "url", "https://developer.hashicorp.com/terraform/docs")
+                            ))
+                    ),
+                    List.of(
+                            Map.of("topic", "Kubernetes", "question", "What is the difference between a liveness probe and a readiness probe?", "answer", "Readiness controls whether a pod receives Service traffic; liveness triggers a container restart when stuck."),
+                            Map.of("topic", "Terraform", "question", "Why is remote state locking required for team Terraform workflows?", "answer", "To prevent concurrent applies from corrupting shared state files or provisioning conflicting resources."),
+                            Map.of("topic", "SRE", "question", "How do SLIs, SLOs, and SLAs relate?", "answer", "SLI measures a service signal (e.g., p99 latency), SLO sets the internal target, and SLA defines the contractual penalty."),
+                            Map.of("topic", "Docker", "question", "Why put dependency installation before copying application source code in a Dockerfile?", "answer", "So unchanged dependency layers stay cached across builds, speeding up CI/CD dramatically.")
+                    ),
+                    "Kubernetes Rollouts & SLO Reliability",
+                    "Review readiness probes, zero-downtime deployment strategies, and alert fatigue prevention."
+            );
+        }
+
+        if (isSecurity) {
+            return new RoleCurriculumProfile(
+                    "security_engineer",
+                    "AppSec & Security",
+                    List.of(
+                            "OWASP Top 10: Injection, Broken Access Control & SSRF",
+                            "OAuth 2.1, Authorization Code + PKCE, JWT & Session Hardening",
+                            "CORS, CSRF, SameSite Cookies & Content Security Policy",
+                            "Threat Modeling (STRIDE) & Least-Privilege IAM",
+                            "Cryptography Fundamentals: TLS, Password Hashing & Secrets"
+                    ),
+                    List.of(20, 146, 56, 217, 1),
+                    List.of(
+                            "Web Vulnerabilities & OWASP Top 10",
+                            "Identity, OAuth 2.1 & Access Control",
+                            "Threat Modeling, Cryptography & Network Defense",
+                            "Secure Design Reviews & Incident Response"
+                    ),
+                    List.of(
+                            List.of("SQLi & XSS", "SSRF", "Input Validation", "Stack Parsing"),
+                            List.of("OAuth PKCE", "CSRF Tokens", "JWT Validation", "RBAC/IDOR"),
+                            List.of("STRIDE", "Argon2/bcrypt", "TLS 1.3", "Key Rotation"),
+                            List.of("Audit Logs", "SAST/DAST", "Incident Triage", "Mock Reviews")
+                    ),
+                    List.of(
+                            Map.of("topic", "Application Security", "items", List.of(
+                                    Map.of("title", "OWASP Top Ten Project", "type", "official", "url", "https://owasp.org/www-project-top-ten/"),
+                                    Map.of("title", "PortSwigger Web Security Academy", "type", "practice", "url", "https://portswigger.net/web-security")
+                            )),
+                            Map.of("topic", "OAuth & Identity Security", "items", List.of(
+                                    Map.of("title", "OAuth 2.0 Security Best Current Practice (RFC 9700)", "type", "official", "url", "https://datatracker.ietf.org/doc/html/rfc9700")
+                            ))
+                    ),
+                    List.of(
+                            Map.of("topic", "OAuth", "question", "Why is PKCE required on public OAuth clients?", "answer", "It binds the authorization code to a client-held code_verifier so intercepted codes cannot be exchanged by an attacker."),
+                            Map.of("topic", "Web Security", "question", "Does CORS prevent CSRF attacks by itself?", "answer", "No. Simple form POSTs can be sent cross-origin without preflight; use anti-CSRF tokens and SameSite cookies."),
+                            Map.of("topic", "Auth", "question", "Why use bcrypt/Argon2 instead of SHA-256 for password storage?", "answer", "Fast cryptographic hashes enable high-speed GPU brute force; memory-hard salted KDFs resist cracking."),
+                            Map.of("topic", "Access Control", "question", "What distinguishes Authentication from Authorization?", "answer", "Authentication verifies who the caller is; Authorization verifies what specific action and resource they may access.")
+                    ),
+                    "OAuth 2.1, CSRF & OWASP Mitigations",
+                    "Trace token replay defenses, IDOR ownership checks, and parameterized query enforcement."
+            );
+        }
+
+        if (isQa) {
+            return new RoleCurriculumProfile(
+                    "qa_engineer",
+                    "QA & Test Automation",
+                    List.of(
+                            "Test Pyramid: Unit, Integration, Contract & E2E Strategy",
+                            "Boundary Value Analysis, Equivalence Partitioning & Edge Cases",
+                            "API Testing, Schema Validation & Auth Negative Cases",
+                            "UI Automation Reliability (Playwright / Selenium Wait Strategies)",
+                            "CI Gating, Flaky Test Quarantine & Defect Triage"
+                    ),
+                    List.of(217, 20, 1, 125, 56),
+                    List.of(
+                            "Test Design & Edge-Case Discovery",
+                            "API & Integration Test Automation",
+                            "UI Automation & Flakiness Elimination",
+                            "CI Quality Gates & SDET Coding Drills"
+                    ),
+                    List.of(
+                            List.of("Boundary Values", "Equivalence Classes", "Negative Cases", "Deduplication"),
+                            List.of("REST Assertions", "Contract Tests", "Mocking", "Auth Checks"),
+                            List.of("Locators", "Auto-Waits", "Page Objects", "Parallel Runs"),
+                            List.of("CI Reporting", "Flaky Isolation", "Regression Risk", "Mock Drills")
+                    ),
+                    List.of(
+                            Map.of("topic", "Test Automation", "items", List.of(
+                                    Map.of("title", "Playwright Best Practices", "type", "official", "url", "https://playwright.dev/docs/best-practices"),
+                                    Map.of("title", "Martin Fowler — Practical Test Pyramid", "type", "article", "url", "https://martinfowler.com/articles/practical-test-pyramid.html")
+                            ))
+                    ),
+                    List.of(
+                            Map.of("topic", "Testing", "question", "Why avoid relying primarily on E2E tests?", "answer", "E2E tests are slower, costlier, and flakier than unit/integration tests; use them sparingly for critical user journeys."),
+                            Map.of("topic", "Design", "question", "What is boundary value analysis?", "answer", "Focusing test cases at and adjacent to input limits (min-1, min, max, max+1) where off-by-one bugs cluster.")
+                    ),
+                    "Boundary Value Testing & API Negative Suites",
+                    "Design repeatable assertions for empty inputs, expired tokens, and concurrent retries."
+            );
+        }
+
+        if (isMobile) {
+            return new RoleCurriculumProfile(
+                    "mobile_engineer",
+                    "Mobile Engineering",
+                    List.of(
+                            "Mobile UI Lifecycle & Unidirectional State Flow (Compose / SwiftUI)",
+                            "Coroutines / Async-Await, Cancellation & Main-Thread Safety",
+                            "Offline-First Caching, Room / Local Storage & Sync Conflict Handling",
+                            "Frame Rate Profiling, Recompositions & Memory Leak Detection",
+                            "OAuth Deep Links, Encrypted Token Storage & Push Notifications"
+                    ),
+                    List.of(20, 146, 56, 1, 206),
+                    List.of(
+                            "Declarative UI, State & Lifecycle",
+                            "Concurrency, Networking & Offline Sync",
+                            "Performance Profiling & Battery Polish",
+                            "Security, Releases & Mobile Architecture"
+                    ),
+                    List.of(
+                            List.of("Compose/SwiftUI", "State Hoisting", "Lifecycle", "Navigation"),
+                            List.of("Coroutines", "Retrofit/REST", "Offline Cache", "Retries"),
+                            List.of("Frame Timing", "Recomposition", "Memory Leaks", "Startup Time"),
+                            List.of("Deep Links", "Keystore/Crypto", "FCM Push", "Play Store Prep")
+                    ),
+                    List.of(
+                            Map.of("topic", "Android & Jetpack Compose", "items", List.of(
+                                    Map.of("title", "Android Architecture Guide", "type", "official", "url", "https://developer.android.com/topic/architecture"),
+                                    Map.of("title", "Jetpack Compose Official Pathway", "type", "official", "url", "https://developer.android.com/courses/pathways/compose")
+                            ))
+                    ),
+                    List.of(
+                            Map.of("topic", "Compose", "question", "Why hoist state out of reusable composables?", "answer", "Unidirectional data flow makes components stateless, testable, and reusable with a single source of truth."),
+                            Map.of("topic", "Coroutines", "question", "Why use viewModelScope instead of GlobalScope?", "answer", "viewModelScope cancels automatically when the ViewModel clears, preventing leaked work and crashes.")
+                    ),
+                    "Lifecycle State & Offline-First Architecture",
+                    "Review coroutine cancellation, encrypted token storage, and smooth frame budgets."
+            );
+        }
+
+        if (isFullStack) {
+            return new RoleCurriculumProfile(
+                    "full_stack",
+                    "Full Stack Systems",
+                    List.of(
+                            "React State Architecture, Data Fetching & Form Validation",
+                            "REST API Contracts, Auth (JWT / OAuth) & Error Semantics",
+                            "Relational Schema Design, SQL Indexing & Query Tuning",
+                            "Caching, Rate Limiting & Full-Stack Deployment Pipelines",
+                            "End-to-End Integration Testing & Production Debugging"
+                    ),
+                    List.of(1, 20, 56, 146, 3),
+                    List.of(
+                            "Frontend State & API Contract Design",
+                            "Backend Services, Auth & Relational Data",
+                            "Caching, Integration & Deployment Flows",
+                            "Full-Stack System Design & Interview Drills"
+                    ),
+                    List.of(
+                            List.of("React Hooks", "TypeScript Types", "REST Contracts", "Validation"),
+                            List.of("Auth & RBAC", "SQL Indexing", "Transactions", "Error Handling"),
+                            List.of("Redis Cache", "CI/CD", "Observability", "CORS/CSRF"),
+                            List.of("End-to-End Design", "Latency Tuning", "Testing", "Mock Loops")
+                    ),
+                    List.of(
+                            Map.of("topic", "Frontend & API Engineering", "items", List.of(
+                                    Map.of("title", "React Official Documentation", "type", "official", "url", "https://react.dev/learn"),
+                                    Map.of("title", "MDN HTTP & Web Security Guides", "type", "article", "url", "https://developer.mozilla.org/en-US/docs/Web/HTTP")
+                            )),
+                            Map.of("topic", "Databases & Full-Stack Architecture", "items", List.of(
+                                    Map.of("title", "Use The Index, Luke! — Database Performance", "type", "article", "url", "https://use-the-index-luke.com/"),
+                                    Map.of("title", "LeetCode Curated Interview Patterns", "type", "practice", "url", "https://leetcode.com/explore/")
+                            ))
+                    ),
+                    List.of(
+                            Map.of("topic", "HTTP", "question", "When should an API return 401 vs 403?", "answer", "401 Unauthorized means authentication is missing or invalid; 403 Forbidden means the user is known but lacks permission."),
+                            Map.of("topic", "Databases", "question", "Why does a composite index (A, B) help WHERE A=? AND B=? but not WHERE B=? alone?", "answer", "B-tree indexes are ordered left-to-right by the leading column A, so queries filtering only on B cannot seek directly."),
+                            Map.of("topic", "React", "question", "Why should React server cache live in TanStack Query rather than copied into useState?", "answer", "Duplicated state causes stale UI bugs; a query cache provides deduplication, invalidation, and loading/error states."),
+                            Map.of("topic", "Security", "question", "Where should API secrets live in a React + backend app?", "answer", "Strictly on the server environment; anything bundled with Vite (VITE_*) is publicly visible in the browser.")
+                    ),
+                    "REST Contracts, Auth & SQL Indexing",
+                    "Trace an end-to-end request from React mutation through controller validation to indexed PostgreSQL query."
+            );
+        }
+
+        if (isBackend) {
+            return new RoleCurriculumProfile(
+                    "backend_engineer",
+                    "Backend & Databases",
+                    List.of(
+                            "Relational ACID, MVCC & Transaction Isolation Anomalies",
+                            "Distributed Caching (Cache-Aside & Redis Mutex Locking)",
+                            "B+ Tree Indexing & Query Plan Optimization",
+                            "Idempotency & Message Queues (Kafka / RabbitMQ)",
+                            "REST / gRPC Contract Design & Resilience Patterns"
+                    ),
+                    isVerifiedBlueprint ? List.of(146, 56, 200, 207, 1) : List.of(56, 1, 20, 15, 33),
+                    List.of(
+                            "Database Internals, ACID & Query Optimization",
+                            "Distributed Systems, Caching & Concurrency",
+                            "Microservices Resiliency, Idempotency & API Design",
+                            "System Design Mock Simulations & Production Troubleshooting"
+                    ),
+                    List.of(
+                            List.of("B+ Trees", "MVCC", "Index Scans", "Interval Processing"),
+                            List.of("Cache-Aside", "Redis Locks", "Sharding", "Message Brokers"),
+                            List.of("Idempotency Keys", "gRPC", "Circuit Breakers", "Rate Limiting"),
+                            List.of("Scalability", "Failover", "Distributed Logging", "Final Polish")
+                    ),
+                    List.of(
+                            Map.of("topic", "Databases & Query Performance", "items", List.of(
+                                    Map.of("title", "Use The Index, Luke! — Database Performance", "type", "article", "url", "https://use-the-index-luke.com/"),
+                                    Map.of("title", "PostgreSQL Transaction Isolation Docs", "type", "official", "url", "https://www.postgresql.org/docs/current/transaction-iso.html")
+                            )),
+                            Map.of("topic", "Distributed Systems & Backend Design", "items", List.of(
+                                    Map.of("title", "System Design Primer", "type", "article", "url", "https://github.com/donnemartin/system-design-primer"),
+                                    Map.of("title", "LeetCode Curated Interview Patterns", "type", "practice", "url", "https://leetcode.com/explore/")
+                            ))
+                    ),
+                    List.of(
+                            Map.of("topic", "Databases", "question", "What is the difference between optimistic locking and pessimistic locking?", "answer", "Pessimistic locking holds explicit DB locks (SELECT FOR UPDATE); optimistic locking checks a version column on update."),
+                            Map.of("topic", "Caching", "question", "What is a cache stampede and how do you mitigate it?", "answer", "When a hot key expires and many requests hit the DB simultaneously; use mutex locking, jittered TTLs, or background refresh."),
+                            Map.of("topic", "APIs", "question", "How do idempotency keys prevent duplicate payment charges?", "answer", "The server stores the key with the first processed result and returns that same response on client retries."),
+                            Map.of("topic", "Concurrency", "question", "What are Coffman's four necessary conditions for deadlock?", "answer", "Mutual Exclusion, Hold and Wait, No Preemption, and Circular Wait.")
+                    ),
+                    "DBMS & System Concurrency",
+                    "Review query execution plans, transaction isolation anomalies, and index access paths."
+            );
+        }
+
+        if (isFrontend) {
+            return new RoleCurriculumProfile(
+                    "frontend_engineer",
+                    "Frontend & Browser",
+                    List.of(
+                            "Browser Event Loop: Microtasks, Macrotasks & Rendering",
+                            "DOM Manipulation, Layout Thrashing & Virtual DOM Reconciliation",
+                            "Core Web Vitals Optimization (LCP, CLS, INP)",
+                            "React State Architecture, Hook Lifecycles & Memoization",
+                            "CSS Box Model, Flexbox/Grid Layout Engine & Paint Pipeline"
+                    ),
+                    isVerifiedBlueprint ? List.of(443, 20, 1, 226, 3) : List.of(20, 3, 125, 226, 1),
+                    List.of(
+                            "Browser Engine, Event Loop & DOM Internals",
+                            "Virtual DOM, React Reconciliation & State Patterns",
+                            "Web Performance, Core Web Vitals & Asset Delivery",
+                            "Advanced Web Systems, Accessibility & Frontend Architecture"
+                    ),
+                    List.of(
+                            List.of("Microtask Queue", "Reflow/Repaint", "Stack Operations", "String Parsing"),
+                            List.of("Fiber Architecture", "Hook Dependencies", "Memoization", "Trees"),
+                            List.of("LCP", "CLS", "INP", "Code Splitting", "Bundle Optimization"),
+                            List.of("State Machines", "WCAG A11y", "Design Systems", "Live Polish")
+                    ),
+                    List.of(
+                            Map.of("topic", "React & TypeScript", "items", List.of(
+                                    Map.of("title", "React Official Documentation", "type", "official", "url", "https://react.dev/learn"),
+                                    Map.of("title", "TypeScript Handbook", "type", "official", "url", "https://www.typescriptlang.org/docs/handbook/intro.html")
+                            )),
+                            Map.of("topic", "Web Performance & Accessibility", "items", List.of(
+                                    Map.of("title", "web.dev — Core Web Vitals", "type", "official", "url", "https://web.dev/articles/vitals"),
+                                    Map.of("title", "MDN Accessibility Guide", "type", "article", "url", "https://developer.mozilla.org/en-US/docs/Web/Accessibility")
+                            ))
+                    ),
+                    List.of(
+                            Map.of("topic", "Event Loop", "question", "In what order do Promises (microtasks) and setTimeout (macrotasks) execute?", "answer", "All queued microtasks drain completely after the current call stack clears, before the next macrotask runs."),
+                            Map.of("topic", "React", "question", "Why is array index unsafe as a React key for reorderable lists?", "answer", "Reordering shifts indices, causing React to mismatch component state and DOM nodes across items."),
+                            Map.of("topic", "Performance", "question", "Which CSS properties animate smoothly without triggering layout?", "answer", "transform and opacity stay on the compositor layer, avoiding expensive layout/paint passes."),
+                            Map.of("topic", "Web Vitals", "question", "What do LCP, CLS, and INP measure?", "answer", "Largest Contentful Paint (load speed), Cumulative Layout Shift (visual stability), and Interaction to Next Paint (responsiveness).")
+                    ),
+                    "Browser Event Loop & Web Vitals",
+                    "Trace microtask queues, React re-render causes, and compositor-friendly animations."
+            );
+        }
+
+        if (isIntern) {
+            return new RoleCurriculumProfile(
+                    "sde_intern",
+                    "Core CS & DSA",
+                    List.of(
+                            "Monotonic Binary Search & Array Invariants",
+                            "Two Pointers & Hash Map Invariants",
+                            "Linked List Operations & Fast-Slow Pointers",
+                            "Recursion Trees, 1D DP & Memoization",
+                            "Binary Tree Traversals & Depth Calculation"
+                    ),
+                    isVerifiedBlueprint ? List.of(56, 1, 200, 704, 146) : List.of(704, 1, 21, 70, 104),
+                    List.of(
+                            "Core Data Structures & Algorithmic Invariants",
+                            "Recursion, Search & Dynamic Programming Foundations",
+                            "Trees, Graphs & Fundamental Complexity Analysis",
+                            "Intern Technical Screening Loops & Mock Coding"
+                    ),
+                    List.of(
+                            List.of("Arrays", "Binary Search", "Two Pointers", "Hashing"),
+                            List.of("1D DP", "Recursion Trees", "Memoization", "Stack/Queue"),
+                            List.of("Binary Trees", "BFS/DFS", "Big-O Analysis", "Testing"),
+                            List.of("Intern Loops", "Whiteboarding", "Communication", "Mock Polish")
+                    ),
+                    List.of(
+                            Map.of("topic", "Data Structures & Core Algorithms", "items", List.of(
+                                    Map.of("title", "LeetCode Curated Interview Patterns", "type", "practice", "url", "https://leetcode.com/explore/"),
+                                    Map.of("title", "Coding Interview University Curated Syllabus", "type", "article", "url", "https://github.com/jwasham/coding-interview-university")
+                            )),
+                            Map.of("topic", "Core Computer Science", "items", List.of(
+                                    Map.of("title", "Operating Systems: Three Easy Pieces (OSTEP)", "type", "book", "url", "https://pages.cs.wisc.edu/~remzi/OSTEP/"),
+                                    Map.of("title", "Use The Index, Luke! — SQL Fundamentals", "type", "article", "url", "https://use-the-index-luke.com/")
+                            ))
+                    ),
+                    List.of(
+                            Map.of("topic", "Data Structures", "question", "What is the worst-case and amortized time complexity of Dynamic Array append?", "answer", "Worst-case O(N) on resize; amortized O(1) per insertion."),
+                            Map.of("topic", "Binary Search", "question", "Why write mid = left + (right - left) / 2?", "answer", "It prevents signed integer overflow when left + right exceeds Integer.MAX_VALUE."),
+                            Map.of("topic", "Graphs", "question", "When is BFS strictly preferred over DFS on an unweighted graph?", "answer", "BFS guarantees the shortest path (minimum edges) from source to target."),
+                            Map.of("topic", "OS", "question", "What distinguishes a Process from a Thread?", "answer", "Processes have isolated address spaces; threads share a process's heap/code while maintaining separate stacks.")
+                    ),
+                    "Operating Systems & Concurrency",
+                    "Review process vs thread scheduling, hash map collisions, and complexity proofs."
+            );
+        }
+
+        // Default Software Engineer profile
+        List<Integer> defaultIds = (bp != null && !bp.highFrequencyLeetCodeIds().isEmpty())
+                ? bp.highFrequencyLeetCodeIds()
+                : List.of(704, 1, 21, 70, 104);
+        return new RoleCurriculumProfile(
+                "software_engineer",
+                "Core CS & Systems",
+                List.of(
+                        "Array Invariants, Two Pointers & Space-Time Analysis",
+                        "Monotonic Binary Search & Midpoint Boundary Conditions",
+                        "Recursion Trees, Memoization & Dynamic Programming Subproblems",
+                        "Graph Traversal (BFS / DFS) & Cycle Detection",
+                        "Operating Systems: Process vs Thread Concurrency & Deadlocks"
+                ),
+                defaultIds,
+                List.of(
+                        "Core Algorithmic Invariants & Data Structures",
+                        "Dynamic Programming & Advanced Recursion",
+                        "Graph Theory, Search & Systems Concurrency",
+                        "Technical Screening Loops & Full Mock Interview Simulation"
+                ),
+                List.of(
+                        List.of("Arrays", "Two Pointers", "Hashing", "Sorting"),
+                        List.of("1D DP", "2D DP", "Knapsack", "Intervals"),
+                        List.of("BFS/DFS", "Cycle Detection", "Concurrency", "Locks"),
+                        List.of("Full Loop Simulation", "Edge Cases", "Whiteboard Synthesis")
+                ),
+                List.of(
+                        Map.of("topic", "Data Structures & Core Algorithms", "items", List.of(
+                                Map.of("title", "LeetCode Curated Interview Patterns", "type", "practice", "url", "https://leetcode.com/explore/"),
+                                Map.of("title", "Coding Interview University Curated Syllabus", "type", "article", "url", "https://github.com/jwasham/coding-interview-university")
+                        )),
+                        Map.of("topic", "System Architecture & Engineering Fundamentals", "items", List.of(
+                                Map.of("title", "Operating Systems: Three Easy Pieces (OSTEP)", "type", "book", "url", "https://pages.cs.wisc.edu/~remzi/OSTEP/"),
+                                Map.of("title", "Use The Index, Luke! — Database Performance", "type", "article", "url", "https://use-the-index-luke.com/")
+                        ))
+                ),
+                List.of(
+                        Map.of("topic", "Data Structures", "question", "What is the worst-case and amortized time complexity of inserting into a Dynamic Array?", "answer", "Worst-case is O(N) when resizing; amortized time complexity is O(1) per insertion."),
+                        Map.of("topic", "Graph Algorithms", "question", "When is BFS strictly preferred over DFS on an unweighted graph?", "answer", "BFS guarantees finding the shortest path (minimum edges) from the source to any reachable vertex."),
+                        Map.of("topic", "System Architecture", "question", "What is the difference between optimistic locking and pessimistic locking?", "answer", "Pessimistic locking holds explicit DB locks; optimistic locking verifies a version counter at commit time."),
+                        Map.of("topic", "Concurrency", "question", "What are Coffman's four necessary conditions for a deadlock?", "answer", "Mutual Exclusion, Hold and Wait, No Preemption, and Circular Wait.")
+                ),
+                "Operating Systems & Concurrency",
+                "Review query execution plans, transaction isolation anomalies, and process/thread synchronization."
+        );
+    }
+
     public Map<String, Object> generateDeterministicCurriculum(
             CompanyBlueprint bp,
             ResearchReport report,
@@ -1531,144 +2091,49 @@ public class AiService {
             int durationMonths,
             String targetRole
     ) {
+        return generateDeterministicCurriculum(bp, report, timePerDay, durationMonths, targetRole, List.of(), List.of(), "english");
+    }
+
+    public Map<String, Object> generateDeterministicCurriculum(
+            CompanyBlueprint bp,
+            ResearchReport report,
+            int timePerDay,
+            int durationMonths,
+            String targetRole,
+            List<String> knownTopics,
+            List<String> targetTopics,
+            String preferredLanguage
+    ) {
         int safeTimePerDay = sanitizeTimePerDay(timePerDay);
         int safeMonths = Math.max(1, durationMonths);
         int totalWeeks = safeMonths * 4;
         double weeklyEstimatedHours = Math.round(((5.0 * safeTimePerDay) / 60.0) * 10.0) / 10.0;
 
-        String roleLower = targetRole != null ? targetRole.toLowerCase().trim() : "";
-        boolean isAi = roleLower.contains("ai") || roleLower.contains("machine learning") || roleLower.contains("ml") || roleLower.contains("deep learning") || roleLower.contains("data scientist") || roleLower.contains("nlp");
-        boolean isBackend = roleLower.contains("backend") || roleLower.contains("cloud") || roleLower.contains("systems") || roleLower.contains("distributed") || roleLower.contains("platform") || roleLower.contains("devops") || roleLower.contains("sre");
-        boolean isFrontend = roleLower.contains("front") || roleLower.contains("react") || roleLower.contains("ui") || roleLower.contains("web") || roleLower.contains("mobile") || roleLower.contains("ios") || roleLower.contains("android");
-        boolean isIntern = roleLower.contains("intern") || roleLower.contains("student") || roleLower.contains("junior") || roleLower.contains("entry") || roleLower.contains("graduate");
-
+        RoleCurriculumProfile profile = resolveRoleCurriculumProfile(targetRole, bp);
         List<CompanyBlueprint.InterviewStage> stages = (bp != null && !bp.stages().isEmpty())
                 ? bp.stages()
                 : List.of(new CompanyBlueprint.InterviewStage("core-round", "Technical Interview Round", 100, "Live coding", List.of("Edge cases", "Time complexity"), List.of("Data Structures", "Algorithms"), List.of()));
 
-        boolean isVerifiedBlueprint = (bp != null && !"standard_sde".equalsIgnoreCase(bp.companyId()) && !bp.highFrequencyLeetCodeIds().isEmpty());
+        String companyDisplay = (report != null && report.companyName != null && !report.companyName.isBlank())
+                ? report.companyName
+                : (bp != null ? bp.displayName() : "Target Company");
+        String effectiveRole = (targetRole != null && !targetRole.isBlank()) ? targetRole.trim() : "Software Engineer";
+        List<String> safeGaps = targetTopics != null ? targetTopics.stream().filter(Objects::nonNull).map(String::trim).filter(s -> !s.isEmpty()).toList() : List.of();
+        List<String> safeKnown = knownTopics != null ? knownTopics.stream().filter(Objects::nonNull).map(String::trim).filter(s -> !s.isEmpty()).toList() : List.of();
 
-        List<String> dailyTopics;
-        List<Integer> roleLeetCodeIds;
-        List<String> roleRoadmapThemes;
-        List<List<String>> roleRoadmapFocus;
-
-        if (isAi) {
-            dailyTopics = List.of(
-                    "Python Vectorization & NumPy Memory Layout",
-                    "Loss Functions, Gradient Descent & Backpropagation",
-                    "Feature Engineering & Data Pipeline Preprocessing",
-                    "Model Evaluation: Precision-Recall, ROC-AUC & Calibration",
-                    "Transformer Architecture & Attention Complexity"
-            );
-            roleLeetCodeIds = isVerifiedBlueprint
-                    ? List.of(48, 1, 56, 74, 200)
-                    : List.of(74, 1, 48, 53, 238);
-            roleRoadmapThemes = List.of(
-                    "Machine Learning Foundations & Matrix Algorithms",
-                    "Deep Learning Architectures & Loss Optimization",
-                    "ML Systems Design & Scalable Data Pipelines",
-                    "Production ML, Model Evaluation & Interview Simulation"
-            );
-            roleRoadmapFocus = List.of(
-                    List.of("NumPy Vectorization", "Feature Normalization", "Matrix Operations"),
-                    List.of("Backpropagation", "Regularization", "Transformer Attention"),
-                    List.of("Data Ingestion", "Feature Stores", "Distributed Training"),
-                    List.of("Model Serving", "Latency Optimization", "A/B Testing Metrics")
-            );
-        } else if (isBackend) {
-            dailyTopics = List.of(
-                    "Relational ACID, MVCC & Transaction Isolation Anomalies",
-                    "Distributed Caching (Cache-Aside & Redis Mutex Locking)",
-                    "B+ Tree Indexing & Query Plan Optimization",
-                    "Idempotency & Message Queues (Kafka / RabbitMQ)",
-                    "REST / gRPC Contract Design & Resilience Patterns"
-            );
-            roleLeetCodeIds = isVerifiedBlueprint
-                    ? List.of(146, 56, 200, 207, 1)
-                    : List.of(56, 1, 20, 15, 33);
-            roleRoadmapThemes = List.of(
-                    "Database Internals, ACID & Query Optimization",
-                    "Distributed Systems, Caching & Concurrency",
-                    "Microservices Resiliency, Idempotency & API Design",
-                    "System Design Mock Simulations & Production Troubleshooting"
-            );
-            roleRoadmapFocus = List.of(
-                    List.of("B+ Trees", "MVCC", "Index Scans", "Interval Processing"),
-                    List.of("Cache-Aside", "Redis Locks", "Sharding", "Message Brokers"),
-                    List.of("Idempotency Keys", "gRPC", "Circuit Breakers", "Rate Limiting"),
-                    List.of("Scalability", "Failover", "Distributed Logging", "Final Polish")
-            );
-        } else if (isFrontend) {
-            dailyTopics = List.of(
-                    "Browser Event Loop: Microtasks, Macrotasks & Rendering",
-                    "DOM Manipulation, Layout Thrashing & Virtual DOM Reconciliation",
-                    "Core Web Vitals Optimization (LCP, CLS, INP)",
-                    "React State Architecture, Hook Lifecycles & Memoization",
-                    "CSS Box Model, Flexbox/Grid Layout Engine & Paint Pipeline"
-            );
-            roleLeetCodeIds = isVerifiedBlueprint
-                    ? List.of(443, 20, 1, 226, 3)
-                    : List.of(20, 3, 125, 226, 1);
-            roleRoadmapThemes = List.of(
-                    "Browser Engine, Event Loop & DOM Internals",
-                    "Virtual DOM, React Reconciliation & State Patterns",
-                    "Web Performance, Core Web Vitals & Asset Delivery",
-                    "Advanced Web Systems, Accessibility & Frontend Architecture"
-            );
-            roleRoadmapFocus = List.of(
-                    List.of("Microtask Queue", "Reflow/Repaint", "Stack Operations", "String Parsing"),
-                    List.of("Fiber Architecture", "Hook Dependencies", "Memoization", "Trees"),
-                    List.of("LCP", "CLS", "INP", "Code Splitting", "Bundle Optimization"),
-                    List.of("State Machines", "WCAG A11y", "Design Systems", "Live Polish")
-            );
-        } else if (isIntern) {
-            dailyTopics = List.of(
-                    "Monotonic Binary Search & Array Invariants",
-                    "Two Pointers & Hash Map Invariants",
-                    "Linked List Operations & Fast-Slow Pointers",
-                    "Recursion Trees, 1D DP & Memoization",
-                    "Binary Tree Traversals & Depth Calculation"
-            );
-            roleLeetCodeIds = isVerifiedBlueprint
-                    ? List.of(56, 1, 200, 704, 146)
-                    : List.of(704, 1, 21, 70, 104);
-            roleRoadmapThemes = List.of(
-                    "Core Data Structures & Algorithmic Invariants",
-                    "Recursion, Search & Dynamic Programming Foundations",
-                    "Trees, Graphs & Fundamental Complexity Analysis",
-                    "Intern Technical Screening Loops & Mock Coding"
-            );
-            roleRoadmapFocus = List.of(
-                    List.of("Arrays", "Binary Search", "Two Pointers", "Hashing"),
-                    List.of("1D DP", "Recursion Trees", "Memoization", "Stack/Queue"),
-                    List.of("Binary Trees", "BFS/DFS", "Big-O Analysis", "Testing"),
-                    List.of("Intern Loops", "Whiteboarding", "Communication", "Mock Polish")
-            );
-        } else {
-            dailyTopics = List.of(
-                    "Array Invariants, Two Pointers & Space-Time Analysis",
-                    "Monotonic Binary Search & Midpoint Boundary Conditions",
-                    "Recursion Trees, Memoization & Dynamic Programming Subproblems",
-                    "Graph Traversal (BFS / DFS) & Cycle Detection",
-                    "Operating Systems: Process vs Thread Concurrency & Deadlocks"
-            );
-            roleLeetCodeIds = (bp != null && !bp.highFrequencyLeetCodeIds().isEmpty())
-                    ? bp.highFrequencyLeetCodeIds()
-                    : List.of(704, 1, 21, 70, 104);
-            roleRoadmapThemes = List.of(
-                    "Core Algorithmic Invariants & Data Structures",
-                    "Dynamic Programming & Advanced Recursion",
-                    "Graph Theory, Search & Systems Concurrency",
-                    "Technical Screening Loops & Full Mock Interview Simulation"
-            );
-            roleRoadmapFocus = List.of(
-                    List.of("Arrays", "Two Pointers", "Hashing", "Sorting"),
-                    List.of("1D DP", "2D DP", "Knapsack", "Intervals"),
-                    List.of("BFS/DFS", "Cycle Detection", "Concurrency", "Locks"),
-                    List.of("Full Loop Simulation", "Edge Cases", "Whiteboard Synthesis")
-            );
+        List<String> dailyTopics = new ArrayList<>(profile.dailyTopics());
+        // Promote explicit student gap topics ahead of general defaults when provided
+        for (int i = safeGaps.size() - 1; i >= 0; i--) {
+            String gap = safeGaps.get(i);
+            boolean alreadyKnown = safeKnown.stream().anyMatch(k -> k.equalsIgnoreCase(gap));
+            if (!alreadyKnown && dailyTopics.stream().noneMatch(t -> t.toLowerCase(Locale.ROOT).contains(gap.toLowerCase(Locale.ROOT)))) {
+                dailyTopics.add(0, gap + " — Targeted Gap Drill");
+            }
         }
+
+        List<Integer> roleLeetCodeIds = profile.leetCodeIds();
+        List<String> roleRoadmapThemes = profile.roadmapThemes();
+        List<List<String>> roleRoadmapFocus = profile.roadmapFocus();
 
         // 1. Generate Roadmap (N = durationMonths * 4)
         List<Map<String, Object>> roadmap = new ArrayList<>();
@@ -1676,12 +2141,19 @@ public class AiService {
             int themeIdx = (w - 1) % roleRoadmapThemes.size();
             String theme = roleRoadmapThemes.get(themeIdx);
             List<String> focusTopics = new ArrayList<>(roleRoadmapFocus.get(themeIdx));
+            if (w == 1 && !safeGaps.isEmpty()) {
+                for (String gap : safeGaps.subList(0, Math.min(2, safeGaps.size()))) {
+                    if (focusTopics.stream().noneMatch(t -> t.equalsIgnoreCase(gap))) {
+                        focusTopics.add(0, gap);
+                    }
+                }
+            }
             int stageIndex = (w - 1) * stages.size() / totalWeeks;
             CompanyBlueprint.InterviewStage stage = stages.get(Math.min(stageIndex, stages.size() - 1));
 
             String weekTitle = "Week " + w + ": " + theme + " (" + stage.name() + ")";
-            String primaryGoal = "Master " + String.join(", ", focusTopics) + " under " + (bp != null ? bp.displayName() : "interview") + " screening pressure.";
-            String milestone = "Pass weekly timed diagnostic simulation with 0 syntax or runtime errors.";
+            String primaryGoal = "Master " + String.join(", ", focusTopics) + " for " + effectiveRole + " at " + companyDisplay + ".";
+            String milestone = "Pass weekly timed " + profile.coreCategoryLabel() + " check with clear trade-off explanations.";
 
             Map<String, Object> weekMap = new LinkedHashMap<>();
             weekMap.put("week", w);
@@ -1725,26 +2197,26 @@ public class AiService {
                     item.put("type", "dsa");
                     item.put("difficulty", probDiff);
                     item.put("estimatedMinutes", block.minutes());
-                    item.put("summary", "LeetCode #" + lcId + ": " + probTitle + " (" + String.join(", ", probTopics) + "). " + block.blockLabel() + " for " + targetRole + " at " + (bp != null ? bp.displayName() : "interview prep") + ".");
+                    item.put("summary", "LeetCode #" + lcId + ": " + probTitle + " (" + String.join(", ", probTopics) + "). " + block.blockLabel() + " for " + effectiveRole + " at " + companyDisplay + ".");
                     item.put("referenceLabel", "LeetCode #" + lcId);
                     item.put("referenceUrl", probUrl);
                     item.put("leetcodeId", lcId);
                     item.put("codingLabUrl", "/coding-lab?problem=" + lcId + "&url=" + URLEncoder.encode(probUrl, StandardCharsets.UTF_8) + "&title=" + URLEncoder.encode(probTitle, StandardCharsets.UTF_8));
                     item.put("rubricInsight", !currentStage.rubricTraps().isEmpty() ? currentStage.rubricTraps().get((d - 1) % currentStage.rubricTraps().size()) : "Clarify constraints and dry-run boundary edge cases.");
-                    item.put("whyMattersForRole", "Tested frequently in " + (bp != null ? bp.displayName() : "target") + " technical screening loops to evaluate optimal complexity trade-offs for " + targetRole + ".");
+                    item.put("whyMattersForRole", "Selected for " + effectiveRole + " preparation at " + companyDisplay + " to prove clean problem solving and optimal complexity.");
                     item.put("evidenceRefs", currentStage.evidenceRefs());
                     items.add(item);
                 } else if ("core_cs".equalsIgnoreCase(block.roleType())) {
                     Map<String, Object> item = new LinkedHashMap<>();
-                    item.put("title", coreTopic + " Deep Dive & Architecture");
+                    item.put("title", coreTopic);
                     item.put("type", "core_cs");
                     item.put("difficulty", "Medium");
                     item.put("estimatedMinutes", block.minutes());
-                    item.put("summary", "Deliberate " + block.minutes() + "-minute focus on " + coreTopic + " principles, invariants, and architectural trade-offs.");
-                    item.put("referenceLabel", coreTopic);
-                    item.put("referenceUrl", "https://github.com/jwasham/coding-interview-university");
-                    item.put("rubricInsight", "Be prepared to explain memory trade-offs and runtime invariants clearly.");
-                    item.put("whyMattersForRole", "Directly evaluated in " + currentStage.name() + " for " + targetRole + " at " + (bp != null ? bp.displayName() : "interviews") + ".");
+                    item.put("summary", "Deliberate " + block.minutes() + "-minute " + profile.coreCategoryLabel() + " session on " + coreTopic + " tailored for " + effectiveRole + " at " + companyDisplay + ".");
+                    item.put("referenceLabel", profile.coreCategoryLabel());
+                    item.put("referenceUrl", "");
+                    item.put("rubricInsight", "Explain core trade-offs, failure modes, and real-world metrics clearly.");
+                    item.put("whyMattersForRole", "Directly evaluated in " + currentStage.name() + " for " + effectiveRole + " at " + companyDisplay + ".");
                     item.put("evidenceRefs", currentStage.evidenceRefs());
                     items.add(item);
                 } else {
@@ -1765,22 +2237,22 @@ public class AiService {
                     item.put("referenceLabel", (bh != null ? bh.name() : "Daily Review & Spaced Repetition"));
                     item.put("referenceUrl", "");
                     item.put("rubricInsight", "Structure answer with Situation, Task, Action, and Quantifiable Impact.");
-                    item.put("whyMattersForRole", "Assesses collaborative alignment and engineering values for " + (bp != null ? bp.displayName() : "interviews") + ".");
+                    item.put("whyMattersForRole", "Assesses collaborative alignment and engineering values for " + companyDisplay + ".");
                     items.add(item);
                 }
             }
 
             Map<String, Object> dayMap = new LinkedHashMap<>();
             dayMap.put("day", "Day " + d);
-            dayMap.put("theme", currentStage.name() + " Focus: " + coreTopic);
+            dayMap.put("theme", effectiveRole + " — " + coreTopic);
             dayMap.put("totalEstimatedMinutes", safeTimePerDay);
             dayMap.put("items", items);
             tasks.add(dayMap);
         }
 
-        // 3. Resources
+        // 3. Role-tailored Resources (+ official blueprint docs when verified)
         List<Map<String, Object>> resources = new ArrayList<>();
-        if (bp != null) {
+        if (bp != null && !"standard_sde".equalsIgnoreCase(bp.companyId())) {
             List<Map<String, String>> officialItems = new ArrayList<>();
             for (CompanyBlueprint.VerifiedDoc doc : bp.verifiedDocs()) {
                 officialItems.add(Map.of("title", doc.title(), "type", "official", "url", doc.url()));
@@ -1789,22 +2261,19 @@ public class AiService {
                 resources.add(Map.of("topic", "Official " + bp.displayName() + " Preparation Guidance", "items", officialItems));
             }
         }
-        resources.add(Map.of("topic", "Data Structures & Core Algorithms", "items", List.of(
-                Map.of("title", "LeetCode Curated Interview Patterns", "type", "practice", "url", "https://leetcode.com/explore/"),
-                Map.of("title", "Coding Interview University Curated Syllabus", "type", "article", "url", "https://github.com/jwasham/coding-interview-university")
-        )));
-        resources.add(Map.of("topic", "System Architecture & Engineering Fundamentals", "items", List.of(
-                Map.of("title", "Operating Systems: Three Easy Pieces (OSTEP)", "type", "book", "url", "https://pages.cs.wisc.edu/~remzi/OSTEP/"),
-                Map.of("title", "Use The Index, Luke! - Database Performance", "type", "article", "url", "https://use-the-index-luke.com/")
-        )));
+        resources.addAll(profile.resources());
+        if ("tamil".equalsIgnoreCase(preferredLanguage)) {
+            resources.add(Map.of("topic", "Tamil Explainer Companion", "items", List.of(
+                    Map.of("title", "Error Makes Clever (Tamil Programming & Placement Prep)", "type", "video", "url", "https://www.youtube.com/@ErrorMakesClever")
+            )));
+        } else if ("hindi".equalsIgnoreCase(preferredLanguage)) {
+            resources.add(Map.of("topic", "Hindi Explainer Companion", "items", List.of(
+                    Map.of("title", "Striver / takeUforward (DSA Patterns)", "type", "video", "url", "https://takeuforward.org/")
+            )));
+        }
 
-        // 4. Flashcards
-        List<Map<String, Object>> flashcards = List.of(
-                Map.of("topic", "Data Structures", "question", "What is the worst-case and amortized time complexity of inserting into a Dynamic Array (ArrayList / vector)?", "answer", "Worst-case is O(N) when resizing and copying elements; amortized time complexity is O(1) per insertion."),
-                Map.of("topic", "Graph Algorithms", "question", "When is BFS strictly preferred over DFS on an unweighted graph?", "answer", "BFS guarantees finding the shortest path (minimum number of edges) from the source to any reachable vertex."),
-                Map.of("topic", "System Architecture", "question", "What is the difference between optimistic locking and pessimistic locking in database transactions?", "answer", "Pessimistic locking prevents concurrency anomalies by acquiring explicit row/table locks (e.g. SELECT FOR UPDATE); optimistic locking checks a version counter or timestamp at commit time without holding row locks."),
-                Map.of("topic", "Concurrency", "question", "What are the four necessary conditions for a deadlock to occur in an operating system?", "answer", "1. Mutual Exclusion, 2. Hold and Wait, 3. No Preemption, 4. Circular Wait (Coffman conditions).")
-        );
+        // 4. Role-tailored Flashcards
+        List<Map<String, Object>> flashcards = profile.flashcards();
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("roadmap", roadmap);
@@ -1852,25 +2321,9 @@ public class AiService {
             week.put("estimatedHours", weeklyHours);
         }
 
-        // Validate task days using role-specific high frequency problems
-        String roleLower = targetRole != null ? targetRole.toLowerCase().trim() : "";
-        boolean isAi = roleLower.contains("ai") || roleLower.contains("machine learning") || roleLower.contains("ml") || roleLower.contains("deep learning") || roleLower.contains("data scientist") || roleLower.contains("nlp");
-        boolean isBackend = roleLower.contains("backend") || roleLower.contains("cloud") || roleLower.contains("systems") || roleLower.contains("distributed") || roleLower.contains("platform") || roleLower.contains("devops") || roleLower.contains("sre");
-        boolean isFrontend = roleLower.contains("front") || roleLower.contains("react") || roleLower.contains("ui") || roleLower.contains("web") || roleLower.contains("mobile") || roleLower.contains("ios") || roleLower.contains("android");
-        boolean isIntern = roleLower.contains("intern") || roleLower.contains("student") || roleLower.contains("junior") || roleLower.contains("entry") || roleLower.contains("graduate");
-
-        List<Integer> highFreq;
-        if (isAi) {
-            highFreq = List.of(74, 1, 48, 53, 238);
-        } else if (isBackend) {
-            highFreq = List.of(56, 1, 20, 15, 33);
-        } else if (isFrontend) {
-            highFreq = List.of(20, 3, 125, 226, 1);
-        } else {
-            highFreq = (bp != null && !bp.highFrequencyLeetCodeIds().isEmpty())
-                    ? bp.highFrequencyLeetCodeIds()
-                    : List.of(704, 1, 21, 70, 104);
-        }
+        // Validate task days using role-specific high frequency problems (unified with RoleCurriculumProfile)
+        RoleCurriculumProfile roleProfile = resolveRoleCurriculumProfile(targetRole, bp);
+        List<Integer> highFreq = roleProfile.leetCodeIds();
         int itemCounter = 0;
         List<PlanTimeBlock> deliberateBlocks = computeDeliberateBlocks(safeTimePerDay);
 
@@ -1929,13 +2382,14 @@ public class AiService {
                     PlanTimeBlock missingBlock = deliberateBlocks.get(items.size());
                     Map<String, Object> newItem = new LinkedHashMap<>();
                     if ("core_cs".equalsIgnoreCase(missingBlock.roleType())) {
-                        newItem.put("title", "Core CS & Systems Engineering Block");
+                        String fallbackTopic = roleProfile.dailyTopics().get(items.size() % roleProfile.dailyTopics().size());
+                        newItem.put("title", fallbackTopic);
                         newItem.put("type", "core_cs");
                         newItem.put("difficulty", "Medium");
                         newItem.put("estimatedMinutes", missingBlock.minutes());
-                        newItem.put("summary", "Deliberate " + missingBlock.minutes() + "-minute focus on systems engineering fundamentals and invariants.");
-                        newItem.put("referenceLabel", "Systems Engineering");
-                        newItem.put("referenceUrl", "https://github.com/jwasham/coding-interview-university");
+                        newItem.put("summary", "Deliberate " + missingBlock.minutes() + "-minute " + roleProfile.coreCategoryLabel() + " focus on " + fallbackTopic + ".");
+                        newItem.put("referenceLabel", roleProfile.coreCategoryLabel());
+                        newItem.put("referenceUrl", "");
                     } else {
                         newItem.put("title", "Spaced Repetition & Daily Wrap-Up");
                         newItem.put("type", "revision");
@@ -2000,11 +2454,17 @@ public class AiService {
         boolean hasAiCreds = (!this.apiKey.isBlank() && !this.openRouterExhausted) || !this.geminiApiKey.isBlank();
         if (hasAiCreds) {
             try {
-                String systemPrompt = "You are Prep Architect, PlacePrep's technical curriculum engine. Return ONLY valid, raw JSON with NO markdown fences, no backticks, and no conversation.";
-                String userPrompt = "Build a high-signal, realistic preparation curriculum for a student targeting " + targetRole + " at " + companyLabel + ".\n"
-                        + "Parameters: " + timePerDay + " mins/day, duration: " + durationMonths + " month(s) (" + totalWeeks + " weeks), language: " + preferredLanguage + ".\n"
-                        + "Company Blueprint: " + (bp != null ? bp.displayName() + ", High Frequency Problem IDs: " + bp.highFrequencyLeetCodeIds() : "Standard SDE") + ".\n\n"
-                        + "Return a JSON object with this EXACT structure:\n"
+                String systemPrompt = "You are Prep Architect, PlacePrep's technical curriculum engine. Return ONLY valid, raw JSON with NO markdown fences, no backticks, and no conversation. Tailor every week, topic, and daily task strictly to the student's target role, company track, known topics, target gaps, and exact daily study minutes. Never emit past dates.";
+                String userPrompt = "Build a high-signal, realistic preparation curriculum for a student targeting " + targetRole + " at " + companyLabel + " (" + seniority + ").\n"
+                        + "Today's date: " + LocalDate.now() + " (never schedule tasks in the past).\n"
+                        + "Parameters: " + timePerDay + " mins/day (" + Math.round(((5.0 * timePerDay) / 60.0) * 10.0) / 10.0 + " hrs/week across 5 study days), duration: " + durationMonths + " month(s) (" + totalWeeks + " weeks), language: " + preferredLanguage + ".\n"
+                        + "Known strengths (deprioritize basics): " + String.join(", ", knownTopics) + ".\n"
+                        + "Target skill gaps (prioritize heavily): " + String.join(", ", targetTopics) + ".\n"
+                        + "Company Blueprint: " + (bp != null ? bp.displayName() + ", High Frequency Problem IDs: " + bp.highFrequencyLeetCodeIds() : "Standard Role Track") + ".\n"
+                        + (req.get("jobDescription") != null && !String.valueOf(req.get("jobDescription")).isBlank()
+                                ? "Job Description Focus: " + String.valueOf(req.get("jobDescription")).substring(0, Math.min(800, String.valueOf(req.get("jobDescription")).length())) + "\n"
+                                : "")
+                        + "\nReturn a JSON object with this EXACT structure:\n"
                         + "{\n"
                         + "  \"roadmap\": [\n"
                         + "    {\"week\": 1, \"title\": \"...\", \"focusTopics\": [\"...\"], \"estimatedHours\": " + ((5.0 * timePerDay) / 60.0) + ", \"goals\": [\"...\"]}\n"
@@ -2037,11 +2497,11 @@ public class AiService {
             }
         }
 
-        // Validate and normalize if AI returned data, or fallback to deterministic curriculum
+        // Validate and normalize if AI returned data, or fallback to role-tailored deterministic curriculum
         if (roadmap != null && tasks != null && !roadmap.isEmpty() && !tasks.isEmpty()) {
             normalizeAndValidatePlan(roadmap, tasks, bp, timePerDay, durationMonths, targetRole);
         } else {
-            Map<String, Object> deterministic = generateDeterministicCurriculum(bp, researchReport, timePerDay, durationMonths, targetRole);
+            Map<String, Object> deterministic = generateDeterministicCurriculum(bp, researchReport, timePerDay, durationMonths, targetRole, knownTopics, targetTopics, preferredLanguage);
             roadmap = (List<Map<String, Object>>) deterministic.get("roadmap");
             tasks = (List<Map<String, Object>>) deterministic.get("tasks");
             if (resources == null || resources.isEmpty()) resources = (List<Map<String, Object>>) deterministic.get("resources");
@@ -2251,16 +2711,17 @@ public class AiService {
         String companyName = (String) metadata.getOrDefault("companyName", "Target Company");
         String targetRole = (String) plan.getOrDefault("targetRole", "SDE");
         int timePerDay = sanitizeTimePerDay(plan.get("timePerDay"));
+        RoleCurriculumProfile calibrationProfile = resolveRoleCurriculumProfile(targetRole, null);
 
         List<Task> generatedTasks = new ArrayList<>();
         LocalDate today = LocalDate.now();
 
-        String focusTopic1 = !confirmedWeak.isEmpty() ? confirmedWeak.get(0) : "Dynamic Programming";
+        String focusTopic1 = !confirmedWeak.isEmpty() ? confirmedWeak.get(0) : calibrationProfile.dailyTopics().get(0);
         Task t1 = new Task();
         t1.setUserId(user.getId());
-        t1.setTitle(focusTopic1 + " Core Patterns & Optimal Substructure");
-        t1.setDescription("Diagnostic highlighted immediate focus on " + focusTopic1 + ". Drill foundational invariants and verify boundary edge cases.");
-        t1.setCategory("DSA");
+        t1.setTitle(focusTopic1 + " Core Patterns & Drills");
+        t1.setDescription("Diagnostic highlighted immediate focus on " + focusTopic1 + " for " + targetRole + ". Drill foundational invariants and verify boundary edge cases.");
+        t1.setCategory(calibrationProfile.roleKey().startsWith("data_") ? "SQL" : "DSA");
         t1.setSubcategory(focusTopic1);
         t1.setPriority("high");
         t1.setIntensity("high");
@@ -2277,19 +2738,15 @@ public class AiService {
         t1.setMetadata(t1Meta);
         generatedTasks.add(t1);
 
-        String roleLower = targetRole != null ? targetRole.toLowerCase() : "";
-        boolean isAi = roleLower.contains("ai") || roleLower.contains("machine learning") || roleLower.contains("ml") || roleLower.contains("deep learning") || roleLower.contains("data scientist") || roleLower.contains("nlp");
-        boolean isBackend = roleLower.contains("backend") || roleLower.contains("cloud") || roleLower.contains("systems") || roleLower.contains("distributed") || roleLower.contains("platform") || roleLower.contains("devops") || roleLower.contains("sre");
-        boolean isFrontend = roleLower.contains("front") || roleLower.contains("react") || roleLower.contains("ui") || roleLower.contains("web") || roleLower.contains("mobile") || roleLower.contains("ios") || roleLower.contains("android");
-        boolean isIntern = roleLower.contains("intern") || roleLower.contains("student") || roleLower.contains("junior") || roleLower.contains("entry") || roleLower.contains("graduate");
-
-        String defaultTopic2 = isAi ? "NumPy Vectorization & Feature Pipelines" : (isBackend ? "DBMS & System Concurrency" : (isFrontend ? "Browser Event Loop & Web Vitals" : "Operating Systems & Concurrency"));
+        String defaultTopic2 = calibrationProfile.defaultCalibrationTopic2();
         String focusTopic2 = confirmedWeak.size() > 1 ? confirmedWeak.get(1) : defaultTopic2;
         Task t2 = new Task();
         t2.setUserId(user.getId());
-        t2.setTitle(focusTopic2 + " Mechanics & Production Patterns");
-        t2.setDescription("Review query execution plans, transaction isolation anomalies, and index access for " + focusTopic2 + ".");
-        t2.setCategory("Core");
+        t2.setTitle(focusTopic2 + " Mechanics & Practice");
+        t2.setDescription(confirmedWeak.size() > 1
+                ? "Diagnostic highlighted " + focusTopic2 + " as a priority gap for " + targetRole + ". Complete focused drills and review trade-offs."
+                : calibrationProfile.defaultCalibrationDesc2());
+        t2.setCategory(calibrationProfile.roleKey().startsWith("data_") ? "SQL" : "Core");
         t2.setSubcategory(focusTopic2);
         t2.setPriority("medium");
         t2.setIntensity("medium");

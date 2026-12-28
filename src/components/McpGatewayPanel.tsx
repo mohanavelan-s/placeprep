@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { Bot, Check, Copy, Cpu, Globe, Key, ShieldCheck, Sparkles, Terminal } from "lucide-react";
+import { Bot, Check, Copy, Cpu, Globe, Key, ShieldCheck, Terminal } from "lucide-react";
 import PlacePrepLogo from "@/components/PlacePrepLogo";
 import { Button } from "@/components/ui/button";
 import { getBackendBaseUrl } from "@/lib/api";
@@ -192,7 +192,7 @@ export default function McpGatewayPanel({
             }`}
             onClick={() => setActiveTab("chatgpt")}
           >
-            <Sparkles className="h-3.5 w-3.5" />
+            <Terminal className="h-3.5 w-3.5" />
             ChatGPT Actions
           </button>
           <button

@@ -4,8 +4,8 @@ import {
   Compass,
   Lightbulb,
   NotebookPen,
-  Sparkles,
-  WandSparkles,
+  Compass,
+  SlidersHorizontal,
   CheckCircle2,
   ListOrdered,
   BookOpen,
@@ -196,7 +196,7 @@ export default function DashboardCoachPanel({
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <WandSparkles className="h-3.5 w-3.5" />
+            <SlidersHorizontal className="h-3.5 w-3.5" />
             <span>{t("Rescue")}</span>
           </button>
 
@@ -209,7 +209,7 @@ export default function DashboardCoachPanel({
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <Sparkles className="h-3.5 w-3.5" />
+            <Compass className="h-3.5 w-3.5" />
             <span>{t("Plan")}</span>
           </button>
 
@@ -276,7 +276,7 @@ export default function DashboardCoachPanel({
                     disabled={isHelping || !problemName.trim()}
                     className="gap-2"
                   >
-                    <WandSparkles className="h-4 w-4" />
+                    <SlidersHorizontal className="h-4 w-4" />
                     {isHelping ? t("Analyzing problem...") : t("Coach me through it")}
                   </Button>
 
@@ -394,7 +394,7 @@ export default function DashboardCoachPanel({
 
                   <div className="sm:pt-5">
                     <Button type="submit" disabled={isGenerating} className="gap-2">
-                      <Sparkles className="h-4 w-4" />
+                      <Compass className="h-4 w-4" />
                       {isGenerating ? t("Generating plan...") : t("Generate and deploy plan")}
                     </Button>
                   </div>

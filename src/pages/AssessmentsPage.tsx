@@ -15,7 +15,7 @@ import {
   Loader2,
   PenLine,
   RefreshCcw,
-  Sparkles,
+  Target,
   TimerReset,
   Trash2,
 } from "lucide-react";
@@ -698,7 +698,7 @@ export default function AssessmentsPage() {
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/20 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-primary">
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Target className="h-3.5 w-3.5" />
                   Baseline Diagnostic Pending
                 </span>
                 <span className="rounded-full border border-border/80 bg-background/60 px-2.5 py-0.5 text-xs text-muted-foreground">
@@ -852,7 +852,7 @@ export default function AssessmentsPage() {
             {startAssessmentMutation.isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Sparkles className="h-4 w-4" />
+              <Target className="h-4 w-4" />
             )}
             {startAssessmentMutation.isPending ? "Synthesizing test..." : "Start Sprint Assessment"}
           </button>

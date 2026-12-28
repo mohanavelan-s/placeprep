@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, BookCopy, ClipboardCheck, Sparkles } from "lucide-react";
+import { ArrowUpRight, BookCopy, ClipboardCheck, Layers } from "lucide-react";
 import { toast } from "sonner";
 
 import PageStatusPanel from "@/components/PageStatusPanel";
@@ -376,7 +376,7 @@ export default function StudentPracticeCapsulesPanel() {
                       <div>
                         <div className="inline-flex items-center gap-2 text-foreground">
                           {String(item.capsuleType || "").startsWith("leetcode") ? (
-                            <Sparkles className="h-4 w-4 text-primary" />
+                            <Layers className="h-4 w-4 text-primary" />
                           ) : item.capsuleType === "verbal" ? (
                             <BookCopy className="h-4 w-4 text-primary" />
                           ) : (

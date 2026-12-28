@@ -51,11 +51,13 @@ public class CoachService {
             return List.of();
         }
 
-        // Fetch task summary grouped by user_id and status
+        // Fetch task summary scoped to student accounts only
         String taskSummarySql = """
-            SELECT user_id, status, count(*) as count
-            FROM tasks
-            GROUP BY user_id, status
+            SELECT t.user_id, t.status, count(*) as count
+            FROM tasks t
+            INNER JOIN users u ON u.id = t.user_id
+            WHERE u.role = 'user'
+            GROUP BY t.user_id, t.status
         """;
         List<Map<String, Object>> taskCounts = jdbcTemplate.queryForList(taskSummarySql);
         Map<UUID, Map<String, Integer>> userTaskSummaryMap = new HashMap<>();
@@ -68,13 +70,15 @@ public class CoachService {
             map.put("total", map.getOrDefault("total", 0) + c);
         }
 
-        // Fetch admin-shared tasks (practice capsules)
+        // Fetch admin-shared tasks (practice capsules) scoped to student accounts
         String capsuleTasksSql = """
-            SELECT id, user_id, title, description, category, status, reference_label, reference_url,
-                   due_at, scheduled_for, created_at, metadata
-            FROM tasks
-            WHERE metadata->>'shareKind' IN ('admin-practice-link', 'admin-assignment')
-            ORDER BY created_at DESC
+            SELECT t.id, t.user_id, t.title, t.description, t.category, t.status, t.reference_label, t.reference_url,
+                   t.due_at, t.scheduled_for, t.created_at, t.metadata
+            FROM tasks t
+            INNER JOIN users u ON u.id = t.user_id
+            WHERE u.role = 'user'
+              AND t.metadata->>'shareKind' IN ('admin-practice-link', 'admin-assignment')
+            ORDER BY t.created_at DESC
         """;
         List<Map<String, Object>> capsuleTaskRows = jdbcTemplate.queryForList(capsuleTasksSql);
         Map<UUID, Map<String, Map<String, Object>>> userBundleMap = new HashMap<>();

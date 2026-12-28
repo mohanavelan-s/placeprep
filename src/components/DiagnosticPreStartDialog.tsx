@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import {
-  Sparkles,
+  Compass,
   Clock,
   Target,
   ShieldCheck,
@@ -102,7 +102,7 @@ export function DiagnosticPreStartDialog({
         <DialogHeader className="space-y-2 text-left">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/15 px-3 py-1 text-xs font-semibold text-primary">
-              <Sparkles className="h-3.5 w-3.5" />
+              <Compass className="h-3.5 w-3.5" />
               Baseline Diagnostic
             </span>
             <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs text-[#A1A1AA]">
@@ -125,7 +125,7 @@ export function DiagnosticPreStartDialog({
           className={`flex items-start gap-2.5 rounded-xl border p-3 text-xs leading-relaxed ${
             isGeneral
               ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
-              : "border-sky-500/30 bg-sky-500/10 text-sky-300"
+              : "border-white/15 bg-white/[0.04] text-zinc-200"
           }`}
         >
           {isGeneral ? (

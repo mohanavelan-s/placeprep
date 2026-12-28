@@ -41,7 +41,7 @@ function LeetCodeGlyph({ className }: { className?: string }) {
 }
 
 const accentMap = {
-  linkedin: "hover:border-sky-400/35 hover:bg-sky-400/10 hover:text-sky-100",
+  linkedin: "hover:border-primary/35 hover:bg-primary/10 hover:text-foreground",
   github: "hover:border-foreground/20 hover:bg-foreground/5 hover:text-foreground",
   leetcode: "hover:border-amber-400/35 hover:bg-amber-400/10 hover:text-amber-100",
   portfolio: "hover:border-emerald-400/35 hover:bg-emerald-400/10 hover:text-emerald-100",

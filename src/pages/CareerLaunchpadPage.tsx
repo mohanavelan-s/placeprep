@@ -8,7 +8,7 @@ import {
   Loader2,
   Plus,
   ShieldCheck,
-  Sparkles,
+  Compass,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -412,7 +412,7 @@ export default function CareerLaunchpadPage() {
                     {companyDetail.provenance === "curated_blueprint" ? (
                       <ShieldCheck className="h-3.5 w-3.5" />
                     ) : (
-                      <Sparkles className="h-3.5 w-3.5" />
+                      <Compass className="h-3.5 w-3.5" />
                     )}
                     {companyDetail.provenance === "curated_blueprint" ? "Curated Blueprint" : "AI-Assisted Guidance"}
                   </span>
@@ -495,7 +495,7 @@ export default function CareerLaunchpadPage() {
               onClick={() => evaluateProjectMutation.mutate()}
               className="w-full gap-2"
             >
-              {evaluateProjectMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+              {evaluateProjectMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Compass className="h-4 w-4" />}
               Evaluate Depth &amp; Impact
             </Button>
           </section>
