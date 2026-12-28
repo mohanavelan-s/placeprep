@@ -60,6 +60,7 @@ export default function AdminInvitePanel() {
   const invitesQuery = useQuery({
     queryKey: ["invites"],
     queryFn: () => fetchInvites(12),
+    staleTime: 60_000,
   });
 
   useQueryErrorLogger("AdminInvitePanel:invites", invitesQuery.error);
@@ -145,7 +146,7 @@ export default function AdminInvitePanel() {
           <p className="text-sm uppercase tracking-[0.18em] text-muted-foreground">Generate invite</p>
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             <Select value={role} onValueChange={(value) => setRole(value as "admin" | "user")}>
-              <SelectTrigger className="h-11 border-border/80 bg-background/70">
+              <SelectTrigger aria-label="Invite role" className="h-11 border-border/80 bg-background/70">
                 <SelectValue placeholder="Choose role" />
               </SelectTrigger>
               <SelectContent>

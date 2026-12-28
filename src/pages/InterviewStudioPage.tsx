@@ -275,7 +275,7 @@ export default function InterviewStudioPage() {
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label={`Delete interview ${s.id}`}
+                  aria-label={`Delete ${s.mode.toUpperCase()} interview${s.focusTopic ? ` on ${s.focusTopic}` : ""}`}
                   onClick={() => deleteMutation.mutate(s.id)}
                 >
                   <Trash2 className="h-4 w-4 text-muted-foreground" />

@@ -23,8 +23,8 @@ const steps = [
   },
   {
     icon: LayoutDashboard,
-    label: "3. Use the command center",
-    copy: "Dashboard keeps countdown pressure, task completion, Power Pocket focus windows, and coach signals in one surface.",
+    label: "3. Use the Command Chamber",
+    copy: "Command Chamber keeps countdown pressure, task completion, Power Pocket focus windows, and coach signals in one surface.",
   },
   {
     icon: LineChart,

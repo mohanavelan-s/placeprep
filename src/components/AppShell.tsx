@@ -16,7 +16,7 @@ import {
   ShieldCheck,
   UserCircle2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { NavLink as RouterNavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
@@ -24,6 +24,7 @@ import PlacePrepLogo from "@/components/PlacePrepLogo";
 import PrepIdentityDock, { type PrepIdentityLink } from "@/components/PrepIdentityDock";
 import RouteErrorBoundary from "@/components/RouteErrorBoundary";
 import HowItWorksDialog from "@/components/HowItWorksDialog";
+import { DashboardSkeleton } from "@/components/WorkspaceSkeletons";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -351,7 +352,7 @@ export default function AppShell() {
                       Demo mode
                     </div>
                   )}
-                  {identityLinks.length > 0 && (
+                  {identityLinks.length > 0 && location.pathname !== "/profile" && (
                     <div className="hidden xl:block">
                       <PrepIdentityDock links={identityLinks} />
                     </div>
@@ -392,6 +393,14 @@ export default function AppShell() {
                           <DropdownMenuSeparator className="bg-border/80" />
                           <DropdownMenuItem
                             className="rounded-xl px-3 py-2.5 text-sm"
+                            onSelect={() => navigate("/profile")}
+                          >
+                            <UserCircle2 className="mr-2 h-4 w-4" />
+                            Profile
+                            <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" />
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            className="rounded-xl px-3 py-2.5 text-sm"
                             onSelect={() => navigate("/settings")}
                           >
                             <Settings className="mr-2 h-4 w-4" />
@@ -430,7 +439,9 @@ export default function AppShell() {
                   transition={{ duration: 0.24 }}
                   className="min-w-0"
                 >
-                  <Outlet />
+                  <Suspense fallback={<DashboardSkeleton />}>
+                    <Outlet />
+                  </Suspense>
                 </motion.div>
               </AnimatePresence>
             </RouteErrorBoundary>

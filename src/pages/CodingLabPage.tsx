@@ -1343,6 +1343,7 @@ export default function CodingLabPage() {
                         }}
                         disabled={deleteSubmissionMutation.isPending}
                         className="rounded-lg p-1 text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                        aria-label={`Delete ${submission.language || "code"} submission`}
                         title="Delete submission"
                       >
                         <Trash2 className="h-3.5 w-3.5" />

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BadgeCheck,
@@ -378,6 +378,13 @@ export default function ResumeAnalysisPanel({
   const [file, setFile] = useState<File | null>(null);
   const [resumeText, setResumeText] = useState("");
   const [targetRole, setTargetRole] = useState(defaultTargetRole);
+  const [targetRoleEdited, setTargetRoleEdited] = useState(false);
+
+  useEffect(() => {
+    if (!targetRoleEdited && defaultTargetRole) {
+      setTargetRole(defaultTargetRole);
+    }
+  }, [defaultTargetRole, targetRoleEdited]);
   const [uploadJobDescription, setUploadJobDescription] = useState("");
   const [matchJobDescription, setMatchJobDescription] = useState("");
   const [jobMatchResult, setJobMatchResult] = useState<ResumeJobMatchResult | null>(null);
@@ -526,7 +533,10 @@ export default function ResumeAnalysisPanel({
             <div className="grid gap-3 md:grid-cols-2">
               <Input
                 value={targetRole}
-                onChange={(event) => setTargetRole(event.target.value)}
+                onChange={(event) => {
+                  setTargetRoleEdited(true);
+                  setTargetRole(event.target.value);
+                }}
                 placeholder="Target role, for example Backend Engineer"
                 className="h-11 border-border/80 bg-background/70"
               />
@@ -569,6 +579,7 @@ export default function ResumeAnalysisPanel({
                   setFile(null);
                   setResumeText("");
                   setUploadJobDescription("");
+                  setTargetRoleEdited(false);
                   setTargetRole(defaultTargetRole);
                 }}
                 disabled={uploadMutation.isPending}

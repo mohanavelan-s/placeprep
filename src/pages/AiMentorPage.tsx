@@ -6,7 +6,6 @@ import { toast } from "sonner";
 
 import ClearHistoryButton from "@/components/ClearHistoryButton";
 import SoftSyncNotice from "@/components/SoftSyncNotice";
-import { MentorSkeleton } from "@/components/WorkspaceSkeletons";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/context/AuthContext";
@@ -225,10 +224,6 @@ export default function AiMentorPage() {
     handleSendMessage();
   }
 
-  if (historyQuery.isPending && !history.length) {
-    return <MentorSkeleton />;
-  }
-
   return (
     <div className="grid gap-6">
       <section className="surface-panel-strong p-4 sm:p-6 md:p-7">
@@ -258,6 +253,13 @@ export default function AiMentorPage() {
         </div>
 
         <div className="max-h-[520px] overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+          {historyQuery.isPending && !history.length && (
+            <div className="space-y-3" aria-busy="true" aria-label="Loading mentor conversation history">
+              <div className="h-16 w-3/4 animate-pulse rounded-2xl bg-muted/40" />
+              <div className="ml-auto h-12 w-1/2 animate-pulse rounded-2xl bg-muted/30" />
+            </div>
+          )}
+
           {historyQuery.isError && (
             <SoftSyncNotice
               title="Saved mentor history is temporarily unavailable."
@@ -299,6 +301,7 @@ export default function AiMentorPage() {
             value={message}
             onChange={(event) => setMessage(event.target.value)}
             onKeyDown={handleComposerKeyDown}
+            aria-label="Message Nocturne Mentor"
             placeholder="Ask about DSA, system design, weak areas, or interview strategy..."
             className="min-h-[120px] border-border/80 bg-background/70"
             disabled={!canMessageMentor}

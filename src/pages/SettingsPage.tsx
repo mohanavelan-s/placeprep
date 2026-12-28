@@ -689,6 +689,11 @@ export default function SettingsPage() {
           <label className="space-y-2">
             <span className="text-sm text-muted-foreground">Placement date</span>
             <Input type="date" value={placementDate || ""} onChange={(event) => setPlacementDate(event.target.value)} className="h-11 border-border/80 bg-background/70" />
+            {placementDate && placementDate < new Date().toISOString().slice(0, 10) && (
+              <p className="text-xs text-amber-400">
+                This placement date is in the past. Update it to keep your countdown accurate.
+              </p>
+            )}
           </label>
         </div>
 
@@ -705,7 +710,7 @@ export default function SettingsPage() {
             </div>
             <div className="w-full lg:max-w-xs">
               <Select value={language} onValueChange={(value) => setLanguage(value as UiLanguage)}>
-                <SelectTrigger className="h-11 border-border/80 bg-background/70">
+                <SelectTrigger aria-label="Preferred language" className="h-11 border-border/80 bg-background/70">
                   <SelectValue placeholder="Choose a language" />
                 </SelectTrigger>
                 <SelectContent>

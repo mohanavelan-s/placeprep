@@ -1392,6 +1392,7 @@ export default function AssessmentsPage() {
                       }}
                       disabled={deleteAssessmentMutation.isPending}
                       className="rounded-lg p-1 text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                      aria-label={`Delete ${session.assessmentScope || "assessment"} attempt`}
                       title="Delete assessment attempt"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
