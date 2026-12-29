@@ -59,7 +59,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [token, setToken] = useState<string | null>(() => getStoredToken());
   const [user, setUser] = useState<User | null>(() => getStoredUser());
-  const [isInitializing, setIsInitializing] = useState(Boolean(getStoredToken()));
+  const [isInitializing, setIsInitializing] = useState(() => {
+    const storedToken = getStoredToken();
+    const storedUser = getStoredUser();
+    return Boolean(storedToken && !storedUser);
+  });
   const [isDemoMode, setIsDemoMode] = useState(() => isDemoModeEnabled());
 
   useEffect(() => {

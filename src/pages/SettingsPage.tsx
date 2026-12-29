@@ -689,6 +689,11 @@ export default function SettingsPage() {
           <label className="space-y-2">
             <span className="text-sm text-muted-foreground">Placement date</span>
             <Input type="date" value={placementDate || ""} onChange={(event) => setPlacementDate(event.target.value)} className="h-11 border-border/80 bg-background/70" />
+            {placementDate && placementDate < new Date().toISOString().slice(0, 10) && (
+              <p className="text-xs text-amber-400">
+                This placement date is in the past. Update it to keep your countdown accurate.
+              </p>
+            )}
           </label>
         </div>
 
@@ -705,7 +710,7 @@ export default function SettingsPage() {
             </div>
             <div className="w-full lg:max-w-xs">
               <Select value={language} onValueChange={(value) => setLanguage(value as UiLanguage)}>
-                <SelectTrigger className="h-11 border-border/80 bg-background/70">
+                <SelectTrigger aria-label="Preferred language" className="h-11 border-border/80 bg-background/70">
                   <SelectValue placeholder="Choose a language" />
                 </SelectTrigger>
                 <SelectContent>
@@ -825,7 +830,7 @@ export default function SettingsPage() {
                   emailDeliveryStatus === "sent"
                     ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/20"
                     : emailDeliveryStatus === "configured"
-                      ? "bg-sky-500/15 text-sky-400 border border-sky-500/20"
+                      ? "bg-white/[0.06] text-zinc-200 border border-white/15"
                       : emailDeliveryStatus === "failed"
                         ? "bg-rose-500/15 text-rose-400 border border-rose-500/20"
                         : "bg-amber-500/15 text-amber-400 border border-amber-500/20"
@@ -844,7 +849,7 @@ export default function SettingsPage() {
                   browserPushStatus === "enabled"
                     ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/20"
                     : browserPushStatus === "supported"
-                      ? "bg-sky-500/15 text-sky-400 border border-sky-500/20"
+                      ? "bg-white/[0.06] text-zinc-200 border border-white/15"
                       : browserPushStatus === "permission denied"
                         ? "bg-rose-500/15 text-rose-400 border border-rose-500/20"
                         : "bg-muted text-muted-foreground border border-border"

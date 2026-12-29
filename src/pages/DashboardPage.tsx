@@ -7,7 +7,7 @@ import {
   Gauge,
   Milestone,
   RefreshCw,
-  Sparkles,
+  Activity,
   Target,
   Zap,
 } from "lucide-react";
@@ -375,7 +375,7 @@ export default function DashboardPage() {
           <div className="rounded-2xl border border-border/70 bg-card/60 p-4 transition-colors hover:border-border">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
               <span className="font-medium uppercase tracking-wider">{t("Execution")}</span>
-              <Sparkles className="h-3.5 w-3.5 text-emerald-500/80" />
+              <Activity className="h-3.5 w-3.5 text-emerald-500/80" />
             </div>
             <p className="mt-2 font-heading text-3xl font-medium text-foreground">
               {executionRate}%

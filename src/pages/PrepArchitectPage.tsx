@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { History, PencilLine, RefreshCcw, Sparkles, Trash2 } from "lucide-react";
+import { Compass, History, PencilLine, RefreshCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import HoursInput from "@/components/HoursInput";
@@ -377,7 +377,7 @@ export default function PrepArchitectPage() {
                 }}
                 disabled={pending || !canGeneratePlan}
               >
-                <Sparkles className="h-4 w-4" />
+                <Compass className="h-4 w-4" />
                 {pending ? "Building your plan..." : "Generate Plan"}
               </Button>
             )}

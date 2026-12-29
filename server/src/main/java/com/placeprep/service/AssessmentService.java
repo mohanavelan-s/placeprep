@@ -312,22 +312,32 @@ public class AssessmentService {
                         ? "Flawless reasoning sequence. Steps arranged in standard optimal execution order."
                         : "Suboptimal reasoning order. Review preconditions and boundary validation steps first.";
             } else if ("coding".equalsIgnoreCase(qType)) {
-                // For coding questions, answer presence indicates static submission recorded
-                isCorrect = !userAnsStr.isBlank() && !userAnsStr.toLowerCase().contains("not started");
+                // Deterministic structural check: require substantive non-comment code/explanation rather than placeholder text
+                String stripped = userAnsStr.replaceAll("(?m)^\\s*(//|#|--).*$", "").trim();
+                isCorrect = stripped.length() >= 15
+                        && !stripped.equalsIgnoreCase("pass")
+                        && !stripped.toLowerCase().contains("not started")
+                        && !stripped.toLowerCase().contains("todo");
                 feedback = isCorrect
-                        ? "Code submission recorded. Static review passed; run live in Coding Lab for full testcase execution."
-                        : "Coding exercise was skipped or unfinished.";
+                        ? "Substantive coding response recorded. Run full test-case verification in Coding Lab for runtime execution marks."
+                        : "Coding exercise was skipped, too brief, or contains only placeholder text.";
             } else if ("fill_blank".equalsIgnoreCase(qType)) {
                 if (correctAnsObj != null && !userAnsStr.isBlank()) {
                     String expected = cleanAnswerString(String.valueOf(correctAnsObj));
                     String actual = cleanAnswerString(userAnsStr);
-                    isCorrect = actual.equalsIgnoreCase(expected)
-                            || actual.contains(expected)
-                            || expected.contains(actual);
+                    isCorrect = !expected.isEmpty() && actual.equalsIgnoreCase(expected);
+                    if (!isCorrect && q.get("acceptedAnswers") instanceof List<?> accepted) {
+                        for (Object alt : accepted) {
+                            if (alt != null && actual.equalsIgnoreCase(cleanAnswerString(String.valueOf(alt)))) {
+                                isCorrect = true;
+                                break;
+                            }
+                        }
+                    }
                 }
                 feedback = isCorrect
                         ? "Precise recall of the core algorithmic invariant."
-                        : "Incomplete recall. Expected: " + correctAnsObj + ". Review standard invariant definitions.";
+                        : "Incorrect or incomplete recall. Expected: " + correctAnsObj + ". Review standard invariant definitions.";
             } else {
                 // Default MCQ
                 if (correctAnsObj != null && !userAnsStr.isBlank()) {
@@ -380,16 +390,10 @@ public class AssessmentService {
             }
         }
 
-        // Multi-aspect scoring: Concept accuracy (75%) + time/stability efficiency (25%)
+        // Strictly deterministic accuracy-based scoring (0 correct = 0%, N/N = 100%).
+        // Answer changes are preserved as informational telemetry only and never inflate or penalize factual marks.
         double accuracyScore = questions.isEmpty() ? 0.0 : ((double) correctCount / questions.size()) * 100.0;
-        int answerChanges = answerStats.values().stream().mapToInt(v -> {
-            if (v instanceof Map<?, ?> mMap && mMap.get("answerChanges") instanceof Number num) {
-                return num.intValue();
-            }
-            return 0;
-        }).sum();
-        double stabilityScore = Math.max(70.0, 100.0 - (answerChanges * 4.0));
-        double overallScore = Math.round((accuracyScore * 0.80 + stabilityScore * 0.20) * 10.0) / 10.0;
+        double overallScore = Math.round(accuracyScore * 10.0) / 10.0;
 
         // Update User's readiness score in the database
         double currentReadiness = user.getReadinessScore();
@@ -659,6 +663,7 @@ public class AssessmentService {
                     "prompt", "The graph traversal algorithm that finds the shortest path in an unweighted graph using a Queue is _____.",
                     "placeholder", "e.g. BFS or Breadth-First Search",
                     "correctAnswer", "BFS",
+                    "acceptedAnswers", List.of("BFS", "Breadth-First Search", "Breadth First Search"),
                     "averageTimeMinutes", 2,
                     "difficulty", "easy"
             ));
@@ -789,7 +794,8 @@ public class AssessmentService {
     }
 
     public AssessmentSession generateBaselineAssessment(User user, UUID planId, ResearchReport report, Map<String, Object> targetContext) {
-        List<Map<String, Object>> questions = buildBaselineQuestions(report);
+        long sessionSeed = System.nanoTime() ^ Objects.hash(user != null ? user.getId() : null, planId);
+        List<Map<String, Object>> questions = buildBaselineQuestions(report, sessionSeed);
 
         AssessmentSession session = new AssessmentSession();
         session.setUserId(user.getId());
@@ -830,6 +836,10 @@ public class AssessmentService {
     }
 
     public List<Map<String, Object>> buildBaselineQuestions(ResearchReport report) {
+        return buildBaselineQuestions(report, null);
+    }
+
+    public List<Map<String, Object>> buildBaselineQuestions(ResearchReport report, Long sessionSeed) {
         List<Map<String, Object>> questions = new ArrayList<>();
         String role = report != null && report.targetRole != null ? report.targetRole : "Software Development Engineer";
         String roleLower = role.toLowerCase().trim();
@@ -845,14 +855,206 @@ public class AssessmentService {
                 ? "General Role Guidance (Unverified Company Specifics)"
                 : companyLabel + "-aligned preparation based on public sources";
 
-        boolean isAi = roleLower.contains("ai") || roleLower.contains("machine learning") || roleLower.contains("ml") || roleLower.contains("deep learning") || roleLower.contains("data scientist") || roleLower.contains("nlp");
-        boolean isBackend = roleLower.contains("backend") || roleLower.contains("cloud") || roleLower.contains("systems") || roleLower.contains("distributed") || roleLower.contains("platform") || roleLower.contains("devops") || roleLower.contains("sre");
+        boolean isAi = roleLower.contains("ai") || roleLower.contains("machine learning") || roleLower.contains("ml") || roleLower.contains("deep learning") || roleLower.contains("data scientist") || roleLower.contains("nlp") || roleLower.contains("llm");
+        boolean isDataAnalyst = roleLower.contains("analyst") || roleLower.contains("bi ") || roleLower.contains("business intelligence") || roleLower.contains("analytics");
+        boolean isDataEng = roleLower.contains("data eng") || roleLower.contains("etl") || roleLower.contains("warehouse") || roleLower.contains("analytics eng");
+        boolean isSecurity = roleLower.contains("security") || roleLower.contains("cyber") || roleLower.contains("infosec") || roleLower.contains("appsec");
+        boolean isQa = roleLower.contains("qa") || roleLower.contains("sdet") || roleLower.contains("test eng") || roleLower.contains("quality");
+        boolean isDevops = roleLower.contains("devops") || roleLower.contains("sre") || roleLower.contains("cloud") || roleLower.contains("infra") || roleLower.contains("kubernetes");
+        boolean isBackend = !isDevops && (roleLower.contains("backend") || roleLower.contains("systems") || roleLower.contains("distributed") || roleLower.contains("platform") || roleLower.contains("api"));
         boolean isFrontend = roleLower.contains("front") || roleLower.contains("react") || roleLower.contains("ui") || roleLower.contains("web") || roleLower.contains("mobile") || roleLower.contains("ios") || roleLower.contains("android");
+
+        // Role-specific + optional session-unique randomization seed:
+        // - When sessionSeed is null, order is deterministic (stable across repeat checks).
+        // - When sessionSeed is provided (each generated baseline session), questions/options shuffle strictly within the role's bank.
+        Random rng = sessionSeed != null ? new Random(sessionSeed) : null;
 
         // -------------------------------------------------------------
         // SECTION A: Conceptual Competencies (4 MCQs, ~10 min total)
         // -------------------------------------------------------------
-        if (isAi) {
+        if (isDataAnalyst) {
+            List<Map<String, Object>> bank = new ArrayList<>();
+            bank.add(createMcqQuestion("da_q1", 1, "A", "Section A: Conceptual Competencies", "SQL Aggregation & Filtering",
+                    "Which SQL clause filters grouped aggregate results AFTER GROUP BY executes?",
+                    List.of("A. WHERE", "B. HAVING", "C. ORDER BY", "D. DISTINCT"),
+                    "b", 2, "easy", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("da_q2", 2, "A", "Section A: Conceptual Competencies", "SQL Window Functions",
+                    "What is the difference between RANK() and DENSE_RANK() when two rows tie for first place?",
+                    List.of("A. RANK() skips 2 and assigns 3 next; DENSE_RANK() assigns 2 next with no gaps",
+                            "B. DENSE_RANK() skips values on ties; RANK() never skips",
+                            "C. RANK() only works on numeric columns",
+                            "D. They return identical output in every query"),
+                    "a", 2, "medium", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("da_q3", 3, "A", "Section A: Conceptual Competencies", "Statistical Analysis & Skew",
+                    "When analyzing heavily right-skewed income or latency data containing extreme outliers, which measure best represents the typical observation?",
+                    List.of("A. Arithmetic Mean", "B. Median (50th percentile)", "C. Variance", "D. Range"),
+                    "b", 2, "easy", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("da_q4", 4, "A", "Section A: Conceptual Competencies", "Experimentation & A/B Testing",
+                    "In an A/B test, what does a p-value of 0.03 mean under standard statistical interpretation (alpha = 0.05)?",
+                    List.of("A. There is a 97% chance the new feature increases revenue",
+                            "B. Assuming the null hypothesis holds, observing a result at least this extreme has probability 3%",
+                            "C. The sample size is guaranteed to be sufficient",
+                            "D. The effect size is 3%"),
+                    "b", 3, "medium", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("da_q5", 5, "A", "Section A: Conceptual Competencies", "SQL Joins & NULL Handling",
+                    "Which join preserves all rows from the left table and fills unmatched right-table columns with NULL?",
+                    List.of("A. INNER JOIN", "B. LEFT JOIN", "C. CROSS JOIN", "D. SELF JOIN"),
+                    "b", 2, "easy", isGeneralGuidance, guidanceClassification, company, role));
+            if (rng != null) Collections.shuffle(bank, rng);
+            for (int i = 0; i < 4; i++) {
+                Map<String, Object> q = new LinkedHashMap<>(bank.get(i));
+                q.put("id", "diag_q" + (i + 1));
+                q.put("questionNumber", i + 1);
+                questions.add(q);
+            }
+        } else if (isDataEng) {
+            List<Map<String, Object>> bank = new ArrayList<>();
+            bank.add(createMcqQuestion("de_q1", 1, "A", "Section A: Conceptual Competencies", "Dimensional Data Modeling",
+                    "In a Star Schema warehouse, what distinguishes a Fact table from a Dimension table?",
+                    List.of("A. Fact tables store quantitative metrics and foreign keys; Dimension tables store descriptive attributes",
+                            "B. Dimension tables store only timestamps",
+                            "C. Fact tables are always denormalized text blobs",
+                            "D. Dimension tables never have primary keys"),
+                    "a", 2, "medium", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("de_q2", 2, "A", "Section A: Conceptual Competencies", "ETL Pipeline Reliability",
+                    "Why is idempotency essential in scheduled batch ETL pipelines?",
+                    List.of("A. It eliminates the need for schemas",
+                            "B. Re-running a failed or retried job produces the exact same target state without duplicating rows",
+                            "C. It forces pipelines to run single-threaded",
+                            "D. It prevents compression of Parquet files"),
+                    "b", 2, "medium", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("de_q3", 3, "A", "Section A: Conceptual Competencies", "Columnar Storage & Parquet",
+                    "Why do analytical engines query columnar formats (like Apache Parquet) dramatically faster than row-oriented CSV for aggregations?",
+                    List.of("A. Columnar files skip reading unrequested columns and compress homogeneous column values efficiently",
+                            "B. Columnar files forbid WHERE predicates",
+                            "C. CSV cannot represent integers",
+                            "D. Parquet loads all rows into browser memory"),
+                    "a", 3, "medium", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("de_q4", 4, "A", "Section A: Conceptual Competencies", "Data Partitioning & Skew",
+                    "In distributed Spark jobs, what causes severe straggler tasks during a join or groupBy?",
+                    List.of("A. Even hash partitioning",
+                            "B. Data skew where one partition key (e.g. NULL or hot customer ID) receives disproportionately more rows",
+                            "C. Broadcast joins on small lookup tables",
+                            "D. Column pruning"),
+                    "b", 3, "medium", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("de_q5", 5, "A", "Section A: Conceptual Competencies", "Slowly Changing Dimensions",
+                    "How does Slowly Changing Dimension (SCD) Type 2 preserve historical attribute changes?",
+                    List.of("A. Overwrites the existing row in place",
+                            "B. Inserts a new versioned row with effective start/end timestamps or a current-flag",
+                            "C. Drops older partitions automatically",
+                            "D. Stores changes only in logs"),
+                    "b", 3, "medium", isGeneralGuidance, guidanceClassification, company, role));
+            if (rng != null) Collections.shuffle(bank, rng);
+            for (int i = 0; i < 4; i++) {
+                Map<String, Object> q = new LinkedHashMap<>(bank.get(i));
+                q.put("id", "diag_q" + (i + 1));
+                q.put("questionNumber", i + 1);
+                questions.add(q);
+            }
+        } else if (isDevops) {
+            List<Map<String, Object>> bank = new ArrayList<>();
+            bank.add(createMcqQuestion("ops_q1", 1, "A", "Section A: Conceptual Competencies", "Kubernetes Health Probes",
+                    "What is the key operational difference between a Kubernetes liveness probe and a readiness probe?",
+                    List.of("A. Failing readiness removes the pod from Service endpoints; failing liveness restarts the container",
+                            "B. Failing liveness only pauses autoscaling",
+                            "C. Readiness probes delete the Deployment",
+                            "D. They execute the exact same action"),
+                    "a", 2, "medium", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("ops_q2", 2, "A", "Section A: Conceptual Competencies", "Containers & Image Layers",
+                    "Why should dependencies (e.g. pom.xml / package.json) be copied and installed BEFORE copying application source code in a Dockerfile?",
+                    List.of("A. Docker layer caching reuses the dependency layer when only source code changes, speeding up rebuilds",
+                            "B. Docker cannot copy directories after RUN",
+                            "C. It removes the need for a base image",
+                            "D. It disables TLS inside containers"),
+                    "a", 2, "easy", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("ops_q3", 3, "A", "Section A: Conceptual Competencies", "SRE Reliability Metrics",
+                    "If a service has an availability SLO of 99.9% over 30 days (~43,200 minutes), what is its approximate monthly error budget?",
+                    List.of("A. ~4.3 minutes", "B. ~43.2 minutes", "C. ~4.3 hours", "D. ~24 hours"),
+                    "b", 3, "medium", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("ops_q4", 4, "A", "Section A: Conceptual Competencies", "Zero-Downtime Deployments",
+                    "Which deployment strategy lets you route 5% of production traffic to a new release to detect errors before full rollout?",
+                    List.of("A. Recreate deployment", "B. Canary deployment", "C. Cold backup restore", "D. Single-replica restart"),
+                    "b", 2, "easy", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("ops_q5", 5, "A", "Section A: Conceptual Competencies", "Infrastructure as Code",
+                    "What is the primary purpose of remote state locking in Terraform?",
+                    List.of("A. Encrypting container logs",
+                            "B. Preventing concurrent applies from corrupting shared infrastructure state",
+                            "C. Compressing YAML manifests",
+                            "D. Caching DNS lookups"),
+                    "b", 2, "medium", isGeneralGuidance, guidanceClassification, company, role));
+            if (rng != null) Collections.shuffle(bank, rng);
+            for (int i = 0; i < 4; i++) {
+                Map<String, Object> q = new LinkedHashMap<>(bank.get(i));
+                q.put("id", "diag_q" + (i + 1));
+                q.put("questionNumber", i + 1);
+                questions.add(q);
+            }
+        } else if (isSecurity) {
+            List<Map<String, Object>> bank = new ArrayList<>();
+            bank.add(createMcqQuestion("sec_q1", 1, "A", "Section A: Conceptual Competencies", "Injection Prevention",
+                    "Which defense reliably eliminates SQL Injection vulnerabilities at the data-access layer?",
+                    List.of("A. Parameterized queries (prepared statements) separating SQL code from user data",
+                            "B. Checking for the word SELECT in lowercase",
+                            "C. Base64-encoding the input string",
+                            "D. Client-side form validation only"),
+                    "a", 2, "easy", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("sec_q2", 2, "A", "Section A: Conceptual Competencies", "OAuth 2.1 & PKCE",
+                    "What attack does PKCE (code_challenge / code_verifier with S256) prevent in the OAuth 2.0 Authorization Code flow?",
+                    List.of("A. SQL injection", "B. Authorization code interception/injection attacks", "C. Buffer overflows", "D. DNS amplification"),
+                    "b", 2, "medium", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("sec_q3", 3, "A", "Section A: Conceptual Competencies", "Password Storage",
+                    "Why must passwords be stored with slow salted KDFs (bcrypt/Argon2) rather than plain SHA-256?",
+                    List.of("A. SHA-256 is too slow for login",
+                            "B. Plain fast hashes are vulnerable to rainbow tables and high-speed GPU brute-forcing",
+                            "C. bcrypt allows decrypting the original password",
+                            "D. Argon2 hides the username column"),
+                    "b", 2, "medium", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("sec_q4", 4, "A", "Section A: Conceptual Competencies", "Web Security & XSS",
+                    "Which combination most effectively prevents session theft via Reflected/Stored XSS?",
+                    List.of("A. Context-aware output escaping, strict Content-Security-Policy, and HttpOnly session cookies",
+                            "B. Disabling HTTPS",
+                            "C. Storing tokens inside URL query parameters",
+                            "D. Using wildcard Access-Control-Allow-Origin: *"),
+                    "a", 3, "medium", isGeneralGuidance, guidanceClassification, company, role));
+            if (rng != null) Collections.shuffle(bank, rng);
+            for (int i = 0; i < 4; i++) {
+                Map<String, Object> q = new LinkedHashMap<>(bank.get(i));
+                q.put("id", "diag_q" + (i + 1));
+                q.put("questionNumber", i + 1);
+                questions.add(q);
+            }
+        } else if (isQa) {
+            List<Map<String, Object>> bank = new ArrayList<>();
+            bank.add(createMcqQuestion("qa_q1", 1, "A", "Section A: Conceptual Competencies", "Test Pyramid Strategy",
+                    "In a balanced automated testing pyramid, which layer should contain the largest number of fast, isolated tests?",
+                    List.of("A. Unit tests", "B. Manual exploratory checks", "C. End-to-end browser tests", "D. Production smoke tests"),
+                    "a", 2, "easy", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("qa_q2", 2, "A", "Section A: Conceptual Competencies", "Boundary Value Analysis",
+                    "A field accepts integers in [1, 100]. Which set best applies Boundary Value Analysis?",
+                    List.of("A. 0, 1, 2, 99, 100, 101", "B. 25, 50, 75", "C. 10, 20, 30", "D. 50 only"),
+                    "a", 2, "easy", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("qa_q3", 3, "A", "Section A: Conceptual Competencies", "Test Flakiness & Determinism",
+                    "What is the most common cause of flaky end-to-end UI tests in CI pipelines?",
+                    List.of("A. Fixed sleep() timers racing asynchronous network or rendering updates instead of explicit waits",
+                            "B. Using descriptive test names",
+                            "C. Running tests against an isolated test DB",
+                            "D. Asserting HTTP status codes"),
+                    "a", 2, "medium", isGeneralGuidance, guidanceClassification, company, role));
+            bank.add(createMcqQuestion("qa_q4", 4, "A", "Section A: Conceptual Competencies", "API Contract Testing",
+                    "When testing a REST DELETE endpoint for idempotency, what behavior confirms safe retries?",
+                    List.of("A. Subsequent deletes fail with HTTP 500",
+                            "B. Repeated requests leave the resource absent without unintended side effects or server errors",
+                            "C. Every call creates a duplicate row",
+                            "D. Authentication is bypassed on retry"),
+                    "b", 3, "medium", isGeneralGuidance, guidanceClassification, company, role));
+            if (rng != null) Collections.shuffle(bank, rng);
+            for (int i = 0; i < 4; i++) {
+                Map<String, Object> q = new LinkedHashMap<>(bank.get(i));
+                q.put("id", "diag_q" + (i + 1));
+                q.put("questionNumber", i + 1);
+                questions.add(q);
+            }
+        } else if (isAi) {
             questions.add(createMcqQuestion(
                     "diag_q1", 1, "A", "Section A: Conceptual Competencies",
                     "Machine Learning & Optimization",
@@ -1094,7 +1296,27 @@ public class AssessmentService {
         int codingLcId;
         String codingTopic;
         String codingPrompt;
-        if (isAi) {
+        if (isDataAnalyst) {
+            codingLcId = 175; // Combine Two Tables (SQL)
+            codingTopic = "SQL Joins & Reporting";
+            codingPrompt = "Report the firstName, lastName, city, and state of each person in the Person table using a LEFT JOIN with Address so unmatched people are still returned with NULL city/state.";
+        } else if (isDataEng) {
+            codingLcId = 176; // Second Highest Salary (SQL)
+            codingTopic = "SQL Subqueries & NULL Safety";
+            codingPrompt = "Write a solution to find the second highest distinct salary from the Employee table. If there is no second highest salary, return null.";
+        } else if (isDevops) {
+            codingLcId = 56; // Merge Intervals
+            codingTopic = "Intervals & Log Window Aggregation";
+            codingPrompt = "Given an array of outage/deployment time intervals [start_i, end_i], merge all overlapping intervals and return non-overlapping windows in O(N log N) time.";
+        } else if (isSecurity) {
+            codingLcId = 20; // Valid Parentheses
+            codingTopic = "Input Validation & Stack Parsing";
+            codingPrompt = "Validate nested delimiter strings containing '(', ')', '{', '}', '[' and ']' strictly in O(N) time and O(N) space without unsafe recursion or regex backtracking.";
+        } else if (isQa) {
+            codingLcId = 217; // Contains Duplicate
+            codingTopic = "Data Deduplication & Edge Cases";
+            codingPrompt = "Given an integer array nums, return true if any value appears at least twice and false if every element is distinct. Handle empty/single-element edge cases cleanly in O(N) time.";
+        } else if (isAi) {
             if (isMicrosoft) {
                 codingLcId = 48; // Rotate Image
                 codingTopic = "Matrix & In-Place Transformation";
@@ -1174,6 +1396,44 @@ public class AssessmentService {
         codingQ.put("provenanceNote", codingProvenanceNote);
 
         questions.add(codingQ);
+
+        // Shuffle MCQ options per session seed so repeated baseline attempts never memorize option letters
+        if (rng != null) {
+            for (Map<String, Object> q : questions) {
+            if (!"mcq".equalsIgnoreCase(String.valueOf(q.get("type")))) continue;
+            Object rawChoices = q.get("choices");
+            String origCorrect = String.valueOf(q.get("correctAnswer")).trim().toLowerCase(Locale.ROOT);
+            if (!(rawChoices instanceof List<?> list) || list.size() < 2) continue;
+            List<Map<String, String>> copied = new ArrayList<>();
+            String correctText = null;
+            for (Object c : list) {
+                if (c instanceof Map<?, ?> cm) {
+                    String cid = String.valueOf(cm.get("id")).toLowerCase(Locale.ROOT);
+                    String ctext = String.valueOf(cm.get("text"));
+                    if (cid.equals(origCorrect)) correctText = ctext;
+                    copied.add(new LinkedHashMap<>(Map.of("id", cid, "text", ctext)));
+                }
+            }
+            if (correctText == null) continue;
+            Collections.shuffle(copied, rng);
+            String[] letters = {"a", "b", "c", "d", "e", "f"};
+            List<Map<String, String>> newChoices = new ArrayList<>();
+            List<String> newOptions = new ArrayList<>();
+            String newCorrect = origCorrect;
+            for (int i = 0; i < copied.size() && i < letters.length; i++) {
+                String letter = letters[i];
+                String label = letter.toUpperCase(Locale.ROOT);
+                String text = copied.get(i).get("text");
+                if (text.equals(correctText)) newCorrect = letter;
+                newChoices.add(Map.of("id", letter, "label", label, "text", text));
+                newOptions.add(label + ". " + text);
+            }
+                q.put("choices", newChoices);
+                q.put("options", newOptions);
+                q.put("correctAnswer", newCorrect);
+            }
+        }
+
         return questions;
     }
 

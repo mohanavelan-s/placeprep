@@ -10,7 +10,6 @@ import {
   Lock,
   Mail,
   ShieldCheck,
-  Sparkles,
   User,
   UserRound,
 } from "lucide-react";

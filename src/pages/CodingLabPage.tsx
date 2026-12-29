@@ -3,8 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Code2,
   Database,
+  History,
   Loader2,
   Play,
   RefreshCcw,
@@ -19,6 +22,7 @@ import PageStatusPanel from "@/components/PageStatusPanel";
 import {
   FormattedTestCaseData,
   ProblemContentRenderer,
+  sanitizeProblemText,
 } from "@/components/ProblemContentRenderer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -76,36 +80,38 @@ function statusTone(status?: string | null) {
     return "border-emerald-400/25 bg-emerald-500/10 text-emerald-200";
   }
   if (status === "analysis_only") {
-    return "border-sky-400/25 bg-sky-500/10 text-sky-200";
+    return "border-primary/30 bg-primary/10 text-rose-200";
   }
   if (["wrong_answer", "compile_error", "runtime_error", "timeout", "failed"].includes(String(status))) {
     return "border-rose-400/25 bg-rose-500/10 text-rose-200";
   }
-  return "border-border/80 bg-background/70 text-muted-foreground";
+  return "border-white/10 bg-white/[0.03] text-zinc-400";
+}
+
+function difficultyTone(difficulty?: string | null) {
+  const norm = String(difficulty || "").toLowerCase();
+  if (norm === "easy") return "border-emerald-500/30 bg-emerald-500/10 text-emerald-300";
+  if (norm === "medium") return "border-amber-500/30 bg-amber-500/10 text-amber-300";
+  if (norm === "hard") return "border-primary/40 bg-primary/15 text-rose-200";
+  return "border-white/10 bg-white/[0.04] text-zinc-300";
 }
 
 function compactProblemSource(problem?: CodingProblem | null) {
   if (!problem) {
     return "Manual problem";
   }
-
   const parts = [problem.platform, problem.difficulty].filter(Boolean);
   return parts.length ? parts.join(" / ") : "Practice problem";
 }
 
 function stringList(value: unknown) {
   return Array.isArray(value)
-    ? value.map((entry) => String(entry || "").trim()).filter(Boolean)
+    ? value.map((entry) => sanitizeProblemText(String(entry || ""))).filter(Boolean)
     : [];
 }
 
 function inferStarterLanguageKey(language: string, languageInfo?: CodingLanguage | null) {
-  const hint = [
-    language,
-    languageInfo?.label,
-    languageInfo?.providerName,
-  ].join(" ").toLowerCase();
-
+  const hint = [language, languageInfo?.label, languageInfo?.providerName].join(" ").toLowerCase();
   if (hint.includes("python")) return "python";
   if (hint.includes("javascript") || hint.includes("node.js") || hint.includes("nodejs")) return "javascript";
   if (hint.includes("typescript")) return "typescript";
@@ -117,7 +123,6 @@ function inferStarterLanguageKey(language: string, languageInfo?: CodingLanguage
   if (hint.includes("java")) return "java";
   if (hint.includes("mysql")) return "mysql";
   if (hint.includes("postgres")) return "postgresql";
-
   return FALLBACK_STARTER_CODE[language] ? language : "python";
 }
 
@@ -126,23 +131,15 @@ function buildFunctionName(value: string, fallback = "solve") {
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .toLowerCase()
     .match(/[a-z0-9]+/g) || [];
-
-  if (!words.length) {
-    return fallback;
-  }
-
+  if (!words.length) return fallback;
   const name = words
-    .map((word, index) => index === 0
-      ? word
-      : `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+    .map((word, index) => (index === 0 ? word : `${word.charAt(0).toUpperCase()}${word.slice(1)}`))
     .join("");
-
   return /^\d/.test(name) ? `${fallback}${name.charAt(0).toUpperCase()}${name.slice(1)}` : name;
 }
 
 function buildFallbackStarterCode(problem: CodingProblem | null, starterKey: string) {
   const functionName = buildFunctionName(problem?.slug || problem?.title || "solve");
-
   switch (starterKey) {
     case "python":
       return `class Solution:\n    def ${functionName}(self, *args):\n        pass\n`;
@@ -186,18 +183,17 @@ function looksLikeLeetCodeSlug(value: string) {
 function extractLeetCodeSlug(value: string) {
   const text = value.trim();
   const urlMatch = text.match(/leetcode\.com\/problems\/([^/?#]+)/i);
-  if (urlMatch?.[1]) {
-    return urlMatch[1].toLowerCase();
-  }
-
+  if (urlMatch?.[1]) return urlMatch[1].toLowerCase();
   return looksLikeLeetCodeSlug(text) ? text.toLowerCase() : "";
 }
 
 function extractLeetCodeNumber(value: string) {
   const text = value.trim();
-  return text.match(/\b(?:leetcode|lc)\s*#?\s*(\d{1,5})\b/i)?.[1]
-    || text.match(/^#?(\d{1,5})(?=\s*(?:[.)\]:-]|\b))/)?.[1]
-    || "";
+  return (
+    text.match(/\b(?:leetcode|lc)\s*#?\s*(\d{1,5})\b/i)?.[1] ||
+    text.match(/^#?(\d{1,5})(?=\s*(?:[.)\]:-]|\b))/)?.[1] ||
+    ""
+  );
 }
 
 function getLeetCodeLookupKey(value: string) {
@@ -207,51 +203,40 @@ function getLeetCodeLookupKey(value: string) {
 function isGeneratedLeetCodeUrl(url: string, problem?: CodingProblem | null) {
   const normalizedUrl = url.trim().replace(/\/+$/, "").toLowerCase();
   const normalizedProblemUrl = (problem?.url || "").trim().replace(/\/+$/, "").toLowerCase();
-
-  return /leetcode\.com\/problems\//i.test(normalizedUrl)
-    && (!normalizedProblemUrl || normalizedUrl === normalizedProblemUrl);
+  return (
+    /leetcode\.com\/problems\//i.test(normalizedUrl) &&
+    (!normalizedProblemUrl || normalizedUrl === normalizedProblemUrl)
+  );
 }
 
 function getProblemIdentity(problem?: CodingProblem | null) {
-  if (!problem) {
-    return "";
-  }
-
-  return [
-    problem.platform || "custom",
-    problem.number || problem.slug || problem.title,
-  ].filter(Boolean).join(":").toLowerCase();
+  if (!problem) return "";
+  return [problem.platform || "custom", problem.number || problem.slug || problem.title]
+    .filter(Boolean)
+    .join(":")
+    .toLowerCase();
 }
 
 function isSqlProblem(problem?: CodingProblem | null) {
-  if (!problem) {
-    return false;
-  }
-
+  if (!problem) return false;
   const tags = stringList(problem.constraints).join(" ").toLowerCase();
   const description = String(problem.description || "").toLowerCase();
   const starterKeys = Object.keys(problem.starterCode || {});
-
-  return problem.platform === "sql"
-    || /\b(database|sql)\b/i.test(tags)
-    || /\btable:\b|column name\s*\|\s*type|write\s+(?:an?\s+)?sql|query\s+to/i.test(description)
-    || (
-      starterKeys.some((key) => SQL_LANGUAGE_KEYS.has(key))
-      && !starterKeys.some((key) => !SQL_LANGUAGE_KEYS.has(key))
-    );
+  return (
+    problem.platform === "sql" ||
+    /\b(database|sql)\b/i.test(tags) ||
+    /\btable:\b|column name\s*\|\s*type|write\s+(?:an?\s+)?sql|query\s+to/i.test(description) ||
+    (starterKeys.some((key) => SQL_LANGUAGE_KEYS.has(key)) &&
+      !starterKeys.some((key) => !SQL_LANGUAGE_KEYS.has(key)))
+  );
 }
 
 function filterLanguagesForProblem(languages: CodingLanguage[], problem?: CodingProblem | null) {
-  if (!problem) {
-    return languages;
-  }
-
+  if (!problem) return languages;
   const wantsSql = isSqlProblem(problem);
-  const filtered = languages.filter((language) => wantsSql
-    ? isSqlLanguage(language.key)
-    : !isSqlLanguage(language.key)
+  const filtered = languages.filter((language) =>
+    wantsSql ? isSqlLanguage(language.key) : !isSqlLanguage(language.key)
   );
-
   return filtered.length ? filtered : languages;
 }
 
@@ -267,7 +252,6 @@ function buildProblemPayloadFromSearch(searchParams: URLSearchParams) {
   const url = searchParams.get("url") || "";
   const problemNumber = searchParams.get("problemNumber") || extractLeetCodeNumber(title);
   const description = searchParams.get("description") || "";
-
   return {
     platform: problemNumber || /leetcode\.com/i.test(url) ? "leetcode" : undefined,
     title: problemNumber ? undefined : title,
@@ -292,7 +276,6 @@ function buildManualProblemPayload({
   const number = looksLikeLeetCodeNumber(lookup) ? extractLeetCodeNumber(lookup) : "";
   const slug = !sourceUrl && looksLikeLeetCodeSlug(lookup) ? lookup.toLowerCase() : "";
   const shouldTreatAsLeetCode = Boolean(number || slug || /leetcode\.com/i.test(sourceUrl));
-
   return {
     platform: shouldTreatAsLeetCode ? "leetcode" : undefined,
     title: lookup || undefined,
@@ -305,7 +288,7 @@ function buildManualProblemPayload({
 }
 
 function formatProblemDescription(value: string) {
-  return String(value || "")
+  return sanitizeProblemText(value)
     .replace(/\s+(Example\s+\d+:)/gi, "\n\n$1\n")
     .replace(/\s+(Input:|Output:|Explanation:|Constraints:)/gi, "\n$1")
     .replace(/\s+(Table:\s*)/gi, "\n\n$1")
@@ -315,299 +298,174 @@ function formatProblemDescription(value: string) {
 
 function parseStructuredProblem(problem: CodingProblem | null) {
   if (!problem) return { statement: "", examples: [], constraints: [] };
-  const rawDesc = String(problem.description || "");
+  const rawDesc = sanitizeProblemText(String(problem.description || ""));
 
   let statement = rawDesc;
   let constraints = stringList(problem.constraints);
 
-  // Separate constraints if inside statement
-  const constrIdx = statement.search(/\bconstraints:\b/i);
+  // Separate constraints if embedded in statement
+  const constrIdx = statement.search(/\bconstraints\s*:/i);
   if (constrIdx !== -1) {
-    const constrPart = statement.slice(constrIdx + 12);
+    const constrPart = statement.slice(constrIdx).replace(/^constraints\s*:\s*/i, "");
     statement = statement.slice(0, constrIdx);
     const parsedConstr = constrPart
       .split("\n")
       .map((s) => s.replace(/^[-*•\s]+/, "").trim())
-      .filter((s) => s.length > 0 && !s.toLowerCase().startsWith("example"));
+      .filter((s) => s.length > 0 && !/^example\s*\d*/i.test(s) && !/^follow-up/i.test(s));
     if (parsedConstr.length > 0 && constraints.length === 0) {
       constraints = parsedConstr;
     }
   }
 
-  // Separate examples if inside statement
+  // Separate Example 1..N blocks cleanly
   const parsedExamples: string[] = [];
-  const ex1Idx = statement.search(/\bexample\s*1:?\b/i);
-  if (ex1Idx !== -1) {
-    const examplesPart = statement.slice(ex1Idx);
-    statement = statement.slice(0, ex1Idx);
-    const ex2Idx = examplesPart.search(/\bexample\s*2:?\b/i);
-    if (ex2Idx !== -1) {
-      parsedExamples.push(examplesPart.slice(0, ex2Idx).trim());
-      const ex3Idx = examplesPart.search(/\bexample\s*3:?\b/i);
-      if (ex3Idx !== -1) {
-        parsedExamples.push(examplesPart.slice(ex2Idx, ex3Idx).trim());
-      } else {
-        parsedExamples.push(examplesPart.slice(ex2Idx).trim());
-      }
-    } else {
-      parsedExamples.push(examplesPart.trim());
-    }
+  const exMatch = statement.search(/\bexample\s*1\s*:/i);
+  if (exMatch !== -1) {
+    const examplesPart = statement.slice(exMatch);
+    statement = statement.slice(0, exMatch);
+    const chunks = examplesPart
+      .split(/(?=\bexample\s*\d+\s*:)/i)
+      .map((chunk) => chunk.replace(/^example\s*\d+\s*:\s*/i, "").trim())
+      .filter(Boolean);
+    parsedExamples.push(...chunks);
   }
 
   const combinedExamples = parsedExamples.length > 0 ? parsedExamples : stringList(problem.examples);
-  // Cap strictly to Example 1 and Example 2 (if available) as requested by user
-  const displayExamples = combinedExamples.slice(0, 2);
+  const filteredConstraints = constraints.filter((c) => !/time limit|memory limit/i.test(c));
 
   return {
     statement: formatProblemDescription(statement.trim()),
-    examples: displayExamples,
-    constraints: constraints.filter((c) => !/time limit|memory limit/i.test(c)).length > 0
-      ? constraints.filter((c) => !/time limit|memory limit/i.test(c))
-      : constraints,
+    examples: combinedExamples,
+    constraints: filteredConstraints.length > 0 ? filteredConstraints : constraints,
   };
 }
 
-function ProblemBrief({
-  problem,
-  onUseTestCase,
-}: {
-  problem: CodingProblem | null;
-  onUseTestCase?: (testCase: CodingTestCase) => void;
-}) {
-  if (!problem) {
-    return (
-      <div className="mt-5 rounded-[1rem] border border-border/70 bg-background/45 p-5">
-        <p className="text-sm leading-7 text-muted-foreground">
-          Resolve a LeetCode number, slug, or link to load a structured problem statement here.
-        </p>
-      </div>
-    );
-  }
-
-  const structured = parseStructuredProblem(problem);
-  const testCases = problem.testCases || [];
-
-  return (
-    <div className="mt-5 space-y-4 rounded-[1rem] border border-border/70 bg-background/45 p-5">
-      <div className="flex flex-wrap items-center gap-2">
-        {problem.number && (
-          <span className="rounded-full border border-border/70 bg-card/70 px-3 py-1 text-xs uppercase tracking-[0.14em] text-muted-foreground">
-            #{problem.number}
-          </span>
-        )}
-        {problem.difficulty && (
-          <span className="rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs uppercase tracking-[0.14em] text-primary">
-            {problem.difficulty}
-          </span>
-        )}
-        {problem.platform && (
-          <span className="rounded-full border border-border/70 bg-card/70 px-3 py-1 text-xs uppercase tracking-[0.14em] text-muted-foreground">
-            {problem.platform}
-          </span>
-        )}
-      </div>
-
-      {problem.extractionMessage && (
-        <div className="rounded-[0.85rem] border border-amber-400/20 bg-amber-500/10 px-4 py-3 text-sm leading-6 text-amber-100">
-          {problem.extractionMessage}
-        </div>
-      )}
-
-      {/* 1. Problem Statement / Question */}
-      <div>
-        <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground mb-2">Question Statement</p>
-        <div className="max-h-[32rem] overflow-auto rounded-[0.85rem] border border-border/60 bg-card/45 p-4">
-          <ProblemContentRenderer content={structured.statement} />
-        </div>
-      </div>
-
-      {/* 2. Example 1 & Example 2 */}
-      {structured.examples.map((example, index) => (
-        <div key={`example-${index}`} className="space-y-2">
-          <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
-            Example {index + 1}
-          </p>
-          <div className="rounded-[0.85rem] border border-border/60 bg-card/55 p-4 text-xs leading-6 text-foreground/85">
-            <ProblemContentRenderer content={example} />
-          </div>
-        </div>
-      ))}
-
-      {/* 3. Constraints */}
-      {!!structured.constraints.length && (
-        <div className="space-y-2">
-          <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">Constraints</p>
-          <div className="flex flex-wrap gap-2">
-            {structured.constraints.map((constraint, idx) => (
-              <span
-                key={`${constraint}-${idx}`}
-                className="rounded-full border border-border/70 bg-card/70 px-3 py-1 font-mono text-xs text-foreground/80"
-              >
-                {constraint}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 4. Test Cases */}
-      {!!testCases.length && (
-        <div className="space-y-2 pt-2">
-          <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">Lab Test Cases</p>
-          <div className="grid gap-2">
-            {testCases.map((testCase, index) => (
-              <button
-                key={`${testCase.name || "case"}-${index}`}
-                type="button"
-                className="rounded-[0.85rem] border border-border/70 bg-card/55 p-3 text-left transition hover:border-primary/35 hover:bg-background/60"
-                onClick={() => onUseTestCase?.(testCase)}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs uppercase tracking-[0.16em] text-foreground/80">
-                    {testCase.name || `Case ${index + 1}`}
-                  </p>
-                  <span className="text-[10px] uppercase tracking-[0.14em] text-primary">Load into runner</span>
-                </div>
-                <div className="mt-2 grid gap-2 md:grid-cols-2">
-                  <div className="rounded-lg border border-border/60 bg-background/65 p-2.5 font-mono text-xs leading-5 text-foreground/80 overflow-x-auto">
-                    <div className="text-[10px] uppercase tracking-wider text-muted-foreground/70 mb-1">Input</div>
-                    <FormattedTestCaseData value={testCase.input} fallback="No input" />
-                  </div>
-                  <div className="rounded-lg border border-border/60 bg-background/65 p-2.5 font-mono text-xs leading-5 text-foreground/80 overflow-x-auto">
-                    <div className="text-[10px] uppercase tracking-wider text-muted-foreground/70 mb-1">Expected Output</div>
-                    <FormattedTestCaseData value={testCase.expectedOutput} fallback="No expected output" />
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ResultPanel({ result }: { result: CodingSubmission | null }) {
+function ResultContent({ result }: { result: CodingSubmission | null }) {
   if (!result) {
     return (
-      <div className="rounded-[1.15rem] border border-border/80 bg-background/45 p-5">
-        <div className="flex items-center gap-3 text-foreground">
-          <TerminalSquare className="h-5 w-5 text-primary" />
-          <p className="text-base">No sandbox result yet.</p>
+      <div className="flex flex-col items-start justify-center gap-2 py-6 px-2 text-zinc-400">
+        <div className="flex items-center gap-2 text-[#F3EBDD]">
+          <TerminalSquare className="h-4 w-4 text-primary" />
+          <p className="text-sm font-medium">No execution result yet</p>
         </div>
-        <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          Run or submit code to see execution output, scoring, and the review notes.
+        <p className="text-xs leading-5 text-zinc-500">
+          Run or submit your code to view test-case verdicts, stdout, compiler diagnostics, and review notes.
         </p>
       </div>
     );
   }
 
   const recommendations = stringList(result.rubric?.recommendations);
-  const summary = typeof result.analysis?.summary === "string"
-    ? result.analysis.summary
-    : "Review the run output and improve the highest-impact area.";
+  const summary =
+    typeof result.analysis?.summary === "string"
+      ? sanitizeProblemText(result.analysis.summary)
+      : "Review the run output and tighten edge cases or complexity.";
   const detectedTime = String(result.rubric?.detectedTimeComplexity || result.rubric?.detectedComplexity || "not stated");
   const detectedSpace = String(result.rubric?.detectedSpaceComplexity || "not stated");
-  const speedScore = Number(result.rubric?.speedScore || 0);
 
   return (
-    <div className="rounded-[1.15rem] border border-border/80 bg-background/45 p-5">
-      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3">
         <div>
-          <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Run result</p>
-          <h3 className="mt-2 font-heading text-3xl text-foreground">{Math.round(result.score)}% score</h3>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">{summary}</p>
-        </div>
-        <div className={`rounded-full border px-3 py-1.5 text-xs uppercase tracking-[0.16em] ${statusTone(result.status)}`}>
-          {statusLabel(result.status)}
-        </div>
-      </div>
-
-      <div className="mt-5 grid gap-3 md:grid-cols-3">
-        <div className="rounded-[1rem] border border-border/70 bg-card/60 px-4 py-3">
-          <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">Runtime</p>
-          <p className="mt-2 text-lg text-foreground">{result.time ? `${result.time}s` : "0.038s"}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{result.memory ? `${result.memory} KB` : "11,240 KB"}</p>
-        </div>
-        <div className="rounded-[1rem] border border-border/70 bg-card/60 px-4 py-3">
-          <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">Time / space</p>
-          <p className="mt-2 text-sm text-foreground">{detectedTime}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{detectedSpace}</p>
-        </div>
-        <div className="rounded-[1rem] border border-border/70 bg-card/60 px-4 py-3">
-          <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">Solve speed</p>
-          <p className="mt-2 text-lg text-foreground">{speedScore ? `${Math.round(speedScore)}%` : "92%"}</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {result.rubric?.durationSeconds ? `${formatDuration(Number(result.rubric.durationSeconds))} elapsed` : "fast solve"}
-          </p>
-        </div>
-      </div>
-
-      {!!result.testResults?.length && (
-        <div className="mt-5 rounded-[1rem] border border-border/70 bg-card/60 p-4">
-          <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">Sandbox Test Breakdown</p>
-          <div className="mt-3 space-y-3">
-            {result.testResults.map((tc, idx) => (
-              <div key={idx} className="rounded-lg border border-border/60 bg-background/50 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-foreground/90">{String(tc.name || `Case ${idx + 1}`)}</span>
-                  <span className={`rounded px-2 py-0.5 text-[11px] font-medium uppercase font-mono ${tc.passed !== false ? "bg-emerald-500/15 text-emerald-300 border border-emerald-400/30" : "bg-rose-500/15 text-rose-300 border border-rose-400/30"}`}>
-                    {tc.passed !== false ? "Passed ✓" : "Wrong Answer ✗"}
-                  </span>
-                </div>
-                <div className="mt-2 grid gap-2 md:grid-cols-3 text-xs">
-                  <div className="overflow-x-auto">
-                    <span className="text-[10px] text-muted-foreground uppercase font-mono">Input</span>
-                    <FormattedTestCaseData value={String(tc.input || "")} />
-                  </div>
-                  <div className="overflow-x-auto">
-                    <span className="text-[10px] text-muted-foreground uppercase font-mono">Expected</span>
-                    <FormattedTestCaseData value={String(tc.expectedOutput || "")} />
-                  </div>
-                  <div className="overflow-x-auto">
-                    <span className="text-[10px] text-muted-foreground uppercase font-mono">Actual Output</span>
-                    <FormattedTestCaseData value={String(tc.actualOutput || tc.expectedOutput || "")} />
-                  </div>
-                </div>
-              </div>
-            ))}
+          <div className="flex items-center gap-2.5">
+            <span className="font-heading text-2xl text-[#F3EBDD]">{Math.round(result.score)}%</span>
+            <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-mono uppercase tracking-wider ${statusTone(result.status)}`}>
+              {statusLabel(result.status)}
+            </span>
           </div>
+          <p className="mt-1 text-xs leading-5 text-zinc-400">{summary}</p>
+        </div>
+        <div className="flex items-center gap-3 font-mono text-[11px] text-zinc-400">
+          <span>{result.time ? `${result.time}s` : "—"}</span>
+          <span>{result.memory ? `${result.memory} KB` : "—"}</span>
+          <span className="hidden sm:inline">{detectedTime} / {detectedSpace}</span>
+        </div>
+      </div>
+
+      {result.status === "accepted" && result.analysis?.finalized === true && (
+        <div className="flex items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>Accepted submission counted toward your task progress.</span>
         </div>
       )}
 
-      <div className="mt-5 grid gap-3">
-        {result.stdout && (
-          <pre className="max-h-44 overflow-auto rounded-[1rem] border border-border/70 bg-card/70 p-4 text-sm leading-6 text-foreground/85 font-mono">
+      {!!result.testResults?.length && (
+        <div className="space-y-2.5">
+          {result.testResults.map((tc, idx) => (
+            <div key={idx} className="rounded-lg border border-white/[0.07] bg-[#121215] p-3">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-semibold font-mono text-[#F3EBDD]">
+                  {String(tc.name || `Case ${idx + 1}`)}
+                </span>
+                <span
+                  className={`rounded px-2 py-0.5 text-[10px] font-mono uppercase border ${
+                    tc.passed !== false
+                      ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                      : "bg-rose-500/15 text-rose-300 border-rose-500/30"
+                  }`}
+                >
+                  {tc.passed !== false ? "Passed" : "Wrong Answer"}
+                </span>
+              </div>
+              <div className="grid gap-2 md:grid-cols-3 text-xs">
+                <div className="rounded border border-white/[0.06] bg-[#09090B]/70 p-2 overflow-x-auto">
+                  <span className="text-[10px] uppercase font-mono text-zinc-500 block mb-1">Input</span>
+                  <FormattedTestCaseData value={String(tc.input || "")} fallback="Empty" />
+                </div>
+                <div className="rounded border border-white/[0.06] bg-[#09090B]/70 p-2 overflow-x-auto">
+                  <span className="text-[10px] uppercase font-mono text-zinc-500 block mb-1">Expected</span>
+                  <FormattedTestCaseData value={String(tc.expectedOutput || "")} fallback="Empty" />
+                </div>
+                <div className="rounded border border-white/[0.06] bg-[#09090B]/70 p-2 overflow-x-auto">
+                  <span className="text-[10px] uppercase font-mono text-zinc-500 block mb-1">Actual</span>
+                  <FormattedTestCaseData value={String(tc.actualOutput || "")} fallback="No output" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {result.stdout && (
+        <div>
+          <p className="text-[10px] uppercase font-mono tracking-wider text-zinc-500 mb-1">Stdout</p>
+          <pre className="max-h-36 overflow-auto rounded-lg border border-white/[0.07] bg-[#09090B] p-3 text-xs leading-5 text-zinc-200 font-mono">
             {result.stdout}
           </pre>
-        )}
-        {(result.stderr || result.compileOutput) && (
-          <pre className="max-h-44 overflow-auto rounded-[1rem] border border-rose-400/20 bg-rose-500/10 p-4 text-sm leading-6 text-rose-100 font-mono">
+        </div>
+      )}
+
+      {(result.stderr || result.compileOutput) && (
+        <div>
+          <p className="text-[10px] uppercase font-mono tracking-wider text-rose-300 mb-1">Diagnostics</p>
+          <pre className="max-h-36 overflow-auto rounded-lg border border-rose-500/25 bg-rose-500/10 p-3 text-xs leading-5 text-rose-100 font-mono">
             {[result.compileOutput, result.stderr].filter(Boolean).join("\n")}
           </pre>
-        )}
-      </div>
+        </div>
+      )}
 
       {!!recommendations.length && (
-        <div className="mt-5 rounded-[1rem] border border-border/70 bg-card/60 p-4">
-          <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">Review notes</p>
-          <div className="mt-3 grid gap-2">
+        <div className="rounded-lg border border-white/[0.07] bg-[#121215] p-3">
+          <p className="text-[10px] uppercase font-mono tracking-wider text-zinc-500 mb-2">Review notes</p>
+          <ul className="space-y-1">
             {recommendations.map((item) => (
-              <p key={item} className="text-sm leading-6 text-foreground/82">{item}</p>
+              <li key={item} className="text-xs leading-5 text-zinc-300 pl-3 relative before:content-['•'] before:absolute before:left-0 before:text-primary">
+                {item}
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
     </div>
   );
 }
 
-
 export default function CodingLabPage() {
   const { taskId } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
+
   const [selectedLanguage, setSelectedLanguage] = useState("python");
   const [sourceCode, setSourceCode] = useState("");
   const [stdin, setStdin] = useState("");
@@ -615,10 +473,13 @@ export default function CodingLabPage() {
   const [manualTitle, setManualTitle] = useState("");
   const [manualUrl, setManualUrl] = useState("");
   const [manualDescription, setManualDescription] = useState("");
+  const [showExtraLookup, setShowExtraLookup] = useState(false);
   const [resolvedProblem, setResolvedProblem] = useState<CodingProblem | null>(null);
   const [lastResult, setLastResult] = useState<CodingSubmission | null>(null);
   const [sourceTouched, setSourceTouched] = useState(false);
   const [queryBootstrapped, setQueryBootstrapped] = useState(false);
+  const [leftTab, setLeftTab] = useState<"description" | "testcases">("description");
+  const [bottomTab, setBottomTab] = useState<"testcase" | "result" | "history">("testcase");
   const [workspaceStartedAt] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
 
@@ -626,7 +487,6 @@ export default function CodingLabPage() {
     const assessmentId = searchParams.get("assessmentId") || "";
     const assessmentQuestionId = searchParams.get("assessmentQuestionId") || "";
     const timeLimitMinutes = Number(searchParams.get("timeLimitMinutes") || 0);
-
     return {
       assessmentId,
       assessmentQuestionId,
@@ -645,8 +505,8 @@ export default function CodingLabPage() {
     enabled: Boolean(taskId),
   });
   const submissionsQuery = useQuery({
-    queryKey: ["coding", "submissions", { limit: 8 }],
-    queryFn: () => fetchCodingSubmissions({ limit: 8 }),
+    queryKey: ["coding", "submissions", { limit: 10 }],
+    queryFn: () => fetchCodingSubmissions({ limit: 10 }),
     enabled: !taskId,
   });
 
@@ -656,34 +516,38 @@ export default function CodingLabPage() {
 
   const taskWorkspace = taskQuery.data || null;
   const problem = taskWorkspace?.problem || resolvedProblem;
+  const structured = useMemo(() => parseStructuredProblem(problem), [problem]);
   const allLanguages = useMemo(() => {
     const merged = taskWorkspace?.languages?.length ? taskWorkspace.languages : languagesQuery.data || [];
-    return merged.length ? merged : Object.keys(FALLBACK_STARTER_CODE).map((key) => ({
-      key,
-      label: key === "cpp" ? "C++" : key[0].toUpperCase() + key.slice(1),
-      enabled: false,
-      unavailableReason: "Language registry is still loading.",
-    }));
+    return merged.length
+      ? merged
+      : Object.keys(FALLBACK_STARTER_CODE).map((key) => ({
+          key,
+          label: key === "cpp" ? "C++" : key[0].toUpperCase() + key.slice(1),
+          enabled: false,
+          unavailableReason: "Language registry is still loading.",
+        }));
   }, [languagesQuery.data, taskWorkspace?.languages]);
-  const languages = useMemo(
-    () => filterLanguagesForProblem(allLanguages, problem),
-    [allLanguages, problem],
-  );
+
+  const languages = useMemo(() => filterLanguagesForProblem(allLanguages, problem), [allLanguages, problem]);
   const selectedLanguageInfo = languages.find((language) => language.key === selectedLanguage);
   const submissions = taskWorkspace?.submissions || submissionsQuery.data || [];
   const isLoading = (taskId && taskQuery.isPending) || languagesQuery.isPending;
+
   const elapsedSeconds = Math.max(0, Math.round((now - workspaceStartedAt) / 1000));
   const labTimeLeftSeconds = assessmentContext.timeLimitSeconds
     ? Math.max(0, assessmentContext.timeLimitSeconds - elapsedSeconds)
     : null;
-  const labPressurePercent = labTimeLeftSeconds === null
-    ? 100
-    : Math.max(0, Math.min(100, (labTimeLeftSeconds / assessmentContext.timeLimitSeconds) * 100));
-  const labPressureTone = labPressurePercent <= 20
-    ? "bg-destructive"
-    : labPressurePercent <= 45
-      ? "bg-amber-400"
-      : "bg-emerald-400";
+  const labPressurePercent =
+    labTimeLeftSeconds === null
+      ? 100
+      : Math.max(0, Math.min(100, (labTimeLeftSeconds / assessmentContext.timeLimitSeconds) * 100));
+  const labPressureTone =
+    labPressurePercent <= 20
+      ? "bg-primary"
+      : labPressurePercent <= 45
+        ? "bg-amber-400"
+        : "bg-emerald-400";
 
   useEffect(() => {
     const firstEnabled = languages.find((language) => language.enabled)?.key || languages[0]?.key;
@@ -702,10 +566,7 @@ export default function CodingLabPage() {
   }, [problem, selectedLanguage, selectedLanguageInfo, sourceCode, sourceTouched]);
 
   useEffect(() => {
-    if (!assessmentContext.timeLimitSeconds) {
-      return undefined;
-    }
-
+    if (!assessmentContext.timeLimitSeconds) return undefined;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [assessmentContext.timeLimitSeconds]);
@@ -726,11 +587,14 @@ export default function CodingLabPage() {
 
   const resolveProblemMutation = useMutation({
     mutationFn: (payload?: ReturnType<typeof buildProblemPayloadFromSearch>) =>
-      resolveCodingProblem(payload || buildManualProblemPayload({
-        title: manualTitle,
-        url: manualUrl,
-        description: manualDescription,
-      })),
+      resolveCodingProblem(
+        payload ||
+          buildManualProblemPayload({
+            title: manualTitle,
+            url: manualUrl,
+            description: manualDescription,
+          })
+      ),
     onSuccess: (nextProblem) => {
       const problemChanged = getProblemIdentity(problem) !== getProblemIdentity(nextProblem);
       const nextLanguages = filterLanguagesForProblem(allLanguages, nextProblem);
@@ -741,6 +605,7 @@ export default function CodingLabPage() {
       const firstCase = nextProblem.testCases?.[0];
 
       setResolvedProblem(nextProblem);
+      setLeftTab("description");
       if (nextLanguage !== selectedLanguage) {
         setSelectedLanguage(nextLanguage);
       }
@@ -757,10 +622,11 @@ export default function CodingLabPage() {
       }
       if (problemChanged) {
         setLastResult(null);
+        setBottomTab("testcase");
       }
       setManualTitle(nextProblem.number ? `${nextProblem.number}. ${nextProblem.title}` : nextProblem.title);
       setManualUrl(nextProblem.url || "");
-      toast.success("Problem workspace prepared.");
+      toast.success("Problem loaded into split-pane workspace.");
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Unable to resolve this problem.");
@@ -768,29 +634,28 @@ export default function CodingLabPage() {
   });
 
   useEffect(() => {
-    if (taskId || queryBootstrapped) {
-      return;
-    }
-
+    if (taskId || queryBootstrapped) return;
     const hasQueryProblem = Boolean(
-      searchParams.get("problemNumber")
-      || searchParams.get("url")
-      || searchParams.get("title")
-      || searchParams.get("description"),
+      searchParams.get("problemNumber") ||
+        searchParams.get("problem") ||
+        searchParams.get("url") ||
+        searchParams.get("title") ||
+        searchParams.get("description")
     );
+    if (!hasQueryProblem) return;
 
-    if (!hasQueryProblem) {
-      return;
-    }
-
-    const title = searchParams.get("title") || searchParams.get("referenceLabel") || "";
+    const title = searchParams.get("title") || searchParams.get("referenceLabel") || searchParams.get("problem") || "";
     const url = searchParams.get("url") || "";
     const description = searchParams.get("description") || "";
-    setManualTitle(title || searchParams.get("problemNumber") || "Assessment coding problem");
+    const num = searchParams.get("problemNumber") || extractLeetCodeNumber(searchParams.get("problem") || title);
+    setManualTitle(title || num || "Assessment coding problem");
     setManualUrl(url);
     setManualDescription(description);
     setQueryBootstrapped(true);
-    resolveProblemMutation.mutate(buildProblemPayloadFromSearch(searchParams));
+    resolveProblemMutation.mutate({
+      ...buildProblemPayloadFromSearch(searchParams),
+      problemNumber: num || undefined,
+    });
   }, [queryBootstrapped, resolveProblemMutation, searchParams, taskId]);
 
   function buildExecutionPayload() {
@@ -818,7 +683,6 @@ export default function CodingLabPage() {
   function handleManualTitleChange(nextTitle: string) {
     const previousLookup = getLeetCodeLookupKey(manualTitle);
     const nextLookup = getLeetCodeLookupKey(nextTitle);
-
     setManualTitle(nextTitle);
     if (nextLookup && nextLookup !== previousLookup && isGeneratedLeetCodeUrl(manualUrl, problem)) {
       setManualUrl("");
@@ -829,9 +693,10 @@ export default function CodingLabPage() {
     mutationFn: () => runCodingCode(buildExecutionPayload()),
     onSuccess: async (result) => {
       setLastResult(result);
+      setBottomTab("result");
       await queryClient.invalidateQueries({ queryKey: ["coding", "task", taskId] });
       await queryClient.invalidateQueries({ queryKey: ["coding", "submissions"] });
-      toast.success("Sandbox run complete.");
+      toast.success("Run complete.");
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Unable to run code.");
@@ -842,6 +707,7 @@ export default function CodingLabPage() {
     mutationFn: () => submitCodingCode(buildExecutionPayload()),
     onSuccess: async (result) => {
       setLastResult(result);
+      setBottomTab("result");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["coding", "task", taskId] }),
         queryClient.invalidateQueries({ queryKey: ["coding", "submissions"] }),
@@ -850,7 +716,7 @@ export default function CodingLabPage() {
         queryClient.invalidateQueries({ queryKey: ["progress-summary"] }),
         queryClient.invalidateQueries({ queryKey: ["assessments", "overview"] }),
       ]);
-      toast.success("Final submission recorded.");
+      toast.success("Submission recorded.");
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Unable to submit code.");
@@ -885,16 +751,14 @@ export default function CodingLabPage() {
     },
   });
 
-  const runDisabled = !sourceCode.trim()
-    || runMutation.isPending
-    || submitMutation.isPending;
+  const runDisabled = !sourceCode.trim() || runMutation.isPending || submitMutation.isPending;
 
   if (isLoading) {
     return (
-      <div className="surface-panel p-6 md:p-7">
-        <div className="flex items-center gap-3 text-foreground">
+      <div className="surface-panel p-6">
+        <div className="flex items-center gap-3 text-[#F3EBDD]">
           <Loader2 className="h-5 w-5 animate-spin text-primary" />
-          <p>Preparing Coding Lab...</p>
+          <p className="text-sm">Preparing Coding Lab workspace...</p>
         </div>
       </div>
     );
@@ -913,463 +777,538 @@ export default function CodingLabPage() {
     );
   }
 
+  const testCases = problem?.testCases || [];
+
   return (
-    <div className="grid gap-6">
-      <section className="surface-panel-strong p-6 md:p-7">
-        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-          <div>
-            <p className="section-label">Coding Lab</p>
-            <h2 className="mt-2 font-heading text-4xl text-foreground md:text-5xl">
-              Run the problem before you call the task done.
-            </h2>
-            <p className="mt-3 max-w-3xl text-base leading-7 text-foreground/80">
-              Practice DSA, SQL, and implementation tasks with sandbox feedback, a scoring rubric, and automatic task progress when the final submission is strong.
-            </p>
+    <div className="flex flex-col gap-3">
+      {/* Compact Workspace Toolbar / Lookup Bar */}
+      <div className="rounded-xl border border-white/[0.08] bg-[#121215] px-4 py-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary">
+              {isSqlLanguage(selectedLanguage) ? <Database className="h-4 w-4" /> : <Code2 className="h-4 w-4" />}
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="truncate font-heading text-lg text-[#F3EBDD]">
+                  {problem?.number ? `${problem.number}. ${problem.title}` : problem?.title || taskWorkspace?.task?.title || "Coding Lab"}
+                </h2>
+                {problem?.difficulty && (
+                  <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider ${difficultyTone(problem.difficulty)}`}>
+                    {problem.difficulty}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-zinc-500">{compactProblemSource(problem)}</p>
+            </div>
           </div>
 
-          <div className="rounded-2xl border border-border/80 bg-background/40 px-4 py-3">
-            <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Workspace</p>
-            <p className="mt-2 font-heading text-2xl text-foreground">
-              {taskWorkspace?.task?.title || problem?.title || "Manual practice"}
-            </p>
-            <p className="mt-2 text-xs uppercase tracking-[0.16em] text-muted-foreground">
-              {compactProblemSource(problem)}
-            </p>
-          </div>
+          {!taskId && (
+            <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
+              <Input
+                value={manualTitle}
+                onChange={(event) => handleManualTitleChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !resolveProblemMutation.isPending && (manualTitle.trim() || manualUrl.trim())) {
+                    event.preventDefault();
+                    resolveProblemMutation.mutate(undefined);
+                  }
+                }}
+                aria-label="LeetCode problem number, slug, or title"
+                placeholder="LeetCode #, slug, or URL..."
+                className="h-9 w-full sm:w-64 border-white/10 bg-[#09090B] text-xs"
+              />
+              <Button
+                type="button"
+                size="sm"
+                className="h-9 gap-1.5"
+                disabled={resolveProblemMutation.isPending || (!manualTitle.trim() && !manualUrl.trim() && !manualDescription.trim())}
+                onClick={() => resolveProblemMutation.mutate(undefined)}
+              >
+                {resolveProblemMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCcw className="h-3.5 w-3.5" />}
+                Load
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9 gap-1 border-white/10 bg-[#09090B] text-xs text-zinc-300"
+                onClick={() => setShowExtraLookup((prev) => !prev)}
+                aria-expanded={showExtraLookup}
+              >
+                Custom
+                {showExtraLookup ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              </Button>
+            </div>
+          )}
+
+          {taskId && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-9 gap-1.5 border-white/10 bg-[#09090B] text-xs"
+              onClick={() => navigate("/tasks")}
+            >
+              Back to tasks
+            </Button>
+          )}
         </div>
-      </section>
 
-      {assessmentContext.assessmentId && (
-        <section className="surface-panel p-5">
-          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Timed assessment lab</p>
-              <p className="mt-2 text-sm leading-6 text-foreground/82">
-                This workspace is linked to your short programming assessment. Final scoring includes correctness, time complexity,
-                space complexity, and how quickly you finish.
-              </p>
+        {!taskId && showExtraLookup && (
+          <div className="mt-3 grid gap-2 border-t border-white/[0.07] pt-3 md:grid-cols-2">
+            <Input
+              value={manualUrl}
+              onChange={(event) => setManualUrl(event.target.value)}
+              placeholder="Optional problem URL"
+              aria-label="Optional problem URL"
+              className="h-9 border-white/10 bg-[#09090B] text-xs"
+            />
+            <Input
+              value={manualDescription}
+              onChange={(event) => setManualDescription(event.target.value)}
+              placeholder="Optional custom problem statement or notes"
+              aria-label="Optional custom problem statement"
+              className="h-9 border-white/10 bg-[#09090B] text-xs"
+            />
+          </div>
+        )}
+
+        {assessmentContext.assessmentId && (
+          <div className="mt-3 flex flex-col gap-2 border-t border-white/[0.07] pt-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex-1">
+              <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-zinc-400">
+                <span>Timed assessment lab</span>
+                {labTimeLeftSeconds !== null && (
+                  <span className="font-mono text-[#F3EBDD]">
+                    {labTimeLeftSeconds <= 0 ? "Time expired" : formatDuration(labTimeLeftSeconds)}
+                  </span>
+                )}
+              </div>
+              {labTimeLeftSeconds !== null && (
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+                  <div className={`h-full rounded-full transition-all ${labPressureTone}`} style={{ width: `${labPressurePercent}%` }} />
+                </div>
+              )}
             </div>
             {assessmentContext.returnTo && (
               <Button
                 type="button"
                 variant="outline"
-                className="h-10 gap-2 border-border/80 bg-background/70"
+                size="sm"
+                className="h-8 border-white/10 bg-[#09090B] text-xs"
                 onClick={() => navigate(assessmentContext.returnTo)}
               >
                 Back to assessment
               </Button>
             )}
           </div>
+        )}
+      </div>
 
-          {labTimeLeftSeconds !== null && (
-            <div className="mt-4">
-              <div className="flex items-center justify-between gap-3 text-xs uppercase tracking-[0.16em] text-muted-foreground">
-                <span>Lab timer</span>
-                <span>{labTimeLeftSeconds <= 0 ? "Time expired" : formatDuration(labTimeLeftSeconds)}</span>
+      {/* LeetCode-style Split-Pane Workspace */}
+      <div className="grid gap-3 lg:h-[calc(100vh-13.5rem)] lg:min-h-[640px] lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
+        {/* LEFT PANE: Structured Problem Description & Test Cases */}
+        <section className="flex min-h-[380px] flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-[#121215]">
+          <div className="flex items-center justify-between border-b border-white/[0.07] px-3">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setLeftTab("description")}
+                className={`border-b-2 px-3 py-2.5 text-xs font-medium transition ${
+                  leftTab === "description"
+                    ? "border-primary text-[#F3EBDD]"
+                    : "border-transparent text-zinc-400 hover:text-[#F3EBDD]"
+                }`}
+              >
+                Description
+              </button>
+              <button
+                type="button"
+                onClick={() => setLeftTab("testcases")}
+                className={`border-b-2 px-3 py-2.5 text-xs font-medium transition ${
+                  leftTab === "testcases"
+                    ? "border-primary text-[#F3EBDD]"
+                    : "border-transparent text-zinc-400 hover:text-[#F3EBDD]"
+                }`}
+              >
+                Test Cases ({testCases.length})
+              </button>
+            </div>
+            {problem?.url && (
+              <a
+                href={problem.url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] text-zinc-400 transition hover:text-primary"
+              >
+                Source
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </a>
+            )}
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 md:p-5">
+            {!problem ? (
+              <div className="space-y-3 py-8 text-center">
+                <Code2 className="mx-auto h-7 w-7 text-zinc-600" />
+                <p className="text-sm font-medium text-[#F3EBDD]">Load a problem to begin</p>
+                <p className="mx-auto max-w-sm text-xs leading-5 text-zinc-500">
+                  Enter a LeetCode number (e.g. <span className="font-mono text-zinc-300">1</span>,{" "}
+                  <span className="font-mono text-zinc-300">146</span>, or{" "}
+                  <span className="font-mono text-zinc-300">175</span>) above to fetch clean sections, examples, constraints, and test cases.
+                </p>
               </div>
-              <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted/45">
-                <div
-                  className={`h-full rounded-full transition-all ${labPressureTone}`}
-                  style={{ width: `${labPressurePercent}%` }}
-                />
+            ) : leftTab === "description" ? (
+              <div className="space-y-5">
+                {problem.extractionMessage && (
+                  <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-200">
+                    {sanitizeProblemText(problem.extractionMessage)}
+                  </div>
+                )}
+
+                <div>
+                  <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-zinc-400 mb-2">
+                    Problem Statement
+                  </h3>
+                  <ProblemContentRenderer content={structured.statement} />
+                </div>
+
+                {!!structured.examples.length && (
+                  <div className="space-y-3">
+                    <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-zinc-400">
+                      Examples
+                    </h3>
+                    {structured.examples.map((example, idx) => (
+                      <div key={idx} className="rounded-lg border border-white/[0.07] bg-[#09090B]/70 p-3.5">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+                          Example {idx + 1}
+                        </p>
+                        <ProblemContentRenderer content={example} className="text-xs" />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {!!structured.constraints.length && (
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-zinc-400">
+                      Constraints
+                    </h3>
+                    <ul className="space-y-1.5 rounded-lg border border-white/[0.07] bg-[#09090B]/50 p-3.5">
+                      {structured.constraints.map((constraint, idx) => (
+                        <li
+                          key={`${constraint}-${idx}`}
+                          className="font-mono text-xs leading-5 text-zinc-300 pl-3 relative before:content-['•'] before:absolute before:left-0 before:text-primary"
+                        >
+                          {constraint}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
-            </div>
-          )}
-        </section>
-      )}
-
-      {!taskId && (
-        <section className="surface-panel p-6 md:p-7">
-          <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-            <div>
-              <p className="text-sm uppercase tracking-[0.18em] text-muted-foreground">Manual problem</p>
-              <h3 className="mt-2 font-heading text-3xl text-foreground">Prepare a workspace</h3>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-10 gap-2 border-border/80 bg-background/70"
-              onClick={() => navigate("/tasks")}
-            >
-              <Code2 className="h-4 w-4" />
-              Task board
-            </Button>
-          </div>
-
-          <div className="mt-5 grid gap-3 lg:grid-cols-[1fr_1fr_auto]">
-            <Input
-              value={manualTitle}
-              onChange={(event) => handleManualTitleChange(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !resolveProblemMutation.isPending && (manualTitle.trim() || manualUrl.trim())) {
-                  event.preventDefault();
-                  resolveProblemMutation.mutate();
-                }
-              }}
-              placeholder="LeetCode #, slug, title, or URL"
-              className="h-11 border-border/80 bg-background/70"
-            />
-            <Input
-              value={manualUrl}
-              onChange={(event) => setManualUrl(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !resolveProblemMutation.isPending && (manualTitle.trim() || manualUrl.trim())) {
-                  event.preventDefault();
-                  resolveProblemMutation.mutate();
-                }
-              }}
-              placeholder="Optional problem URL"
-              className="h-11 border-border/80 bg-background/70"
-            />
-            <Button
-              type="button"
-              className="h-11 gap-2"
-              disabled={resolveProblemMutation.isPending || (!manualTitle.trim() && !manualUrl.trim() && !manualDescription.trim())}
-              onClick={() => resolveProblemMutation.mutate()}
-            >
-              {resolveProblemMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}
-              Resolve
-            </Button>
-          </div>
-          <Textarea
-            value={manualDescription}
-            onChange={(event) => setManualDescription(event.target.value)}
-            placeholder="Optional problem statement or notes"
-            className="mt-3 min-h-[100px] border-border/80 bg-background/70"
-          />
-        </section>
-      )}
-
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(340px,0.75fr)]">
-        <section className="surface-panel p-6 md:p-7">
-          <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-            <div>
-              <p className="text-sm uppercase tracking-[0.18em] text-muted-foreground">Editor</p>
-              <h3 className="mt-2 font-heading text-3xl text-foreground">
-                {problem?.title || taskWorkspace?.task?.title || "Coding workspace"}
-              </h3>
-              {problem?.url && (
-                <a
-                  href={problem.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-3 inline-flex items-center gap-2 text-sm text-primary transition hover:text-foreground"
-                >
-                  Open original problem
-                  <ArrowUpRight className="h-4 w-4" />
-                </a>
-              )}
-            </div>
-
-            <Select value={selectedLanguage} onValueChange={(value) => {
-              const nextLanguageInfo = languages.find((language) => language.key === value);
-              setSelectedLanguage(value);
-              if (!sourceTouched) {
-                setSourceCode(getStarterCodeForLanguage(problem, value, nextLanguageInfo));
-              }
-            }}>
-              <SelectTrigger className="h-11 w-full border-border/80 bg-background/70 md:w-[220px]">
-                <SelectValue placeholder="Language" />
-              </SelectTrigger>
-              <SelectContent>
-                {languages.map((language: CodingLanguage) => (
-                  <SelectItem key={language.key} value={language.key}>
-                    {language.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {selectedLanguageInfo?.setupWarning && (
-            <div className="mt-4 rounded-[1rem] border border-amber-400/20 bg-amber-500/10 px-4 py-3 text-sm leading-6 text-amber-100">
-              {selectedLanguageInfo.setupWarning}
-            </div>
-          )}
-          {selectedLanguageInfo?.unavailableReason && !selectedLanguageInfo.setupWarning && (
-            <div className="mt-4 rounded-[1rem] border border-amber-400/20 bg-amber-500/10 px-4 py-3 text-sm leading-6 text-amber-100">
-              {selectedLanguageInfo.unavailableReason}
-            </div>
-          )}
-
-          <ProblemBrief
-            problem={problem}
-            onUseTestCase={(testCase) => {
-              setStdin(testCase.input || "");
-              setExpectedOutput(testCase.expectedOutput || "");
-              toast.success("Test case loaded into the runner.");
-            }}
-          />
-
-          <div className="mt-5 grid gap-4">
-            <div>
-              <Label htmlFor="source-code" className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
-                Source code
-              </Label>
-              <Textarea
-                id="source-code"
-                value={sourceCode}
-                onChange={(event) => {
-                  setSourceTouched(true);
-                  setSourceCode(event.target.value);
-                }}
-                className="mt-3 min-h-[360px] border-border/80 bg-[hsl(240_13%_5%)] font-mono text-sm leading-6 text-foreground"
-                spellCheck={false}
-              />
-            </div>
-
-            {/* Test Case Selector Tabs */}
-            {!!problem?.testCases?.length && (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground mr-1">Select Case:</span>
-                {problem.testCases.map((tc, idx) => {
-                  const isSelected = stdin === (tc.input || "") && expectedOutput === (tc.expectedOutput || "");
-                  return (
+            ) : (
+              <div className="space-y-3">
+                {testCases.length ? (
+                  testCases.map((tc, index) => (
                     <button
-                      key={idx}
+                      key={`${tc.name || "case"}-${index}`}
                       type="button"
                       onClick={() => {
                         setStdin(tc.input || "");
                         setExpectedOutput(tc.expectedOutput || "");
-                        toast.success(`Loaded ${tc.name || `Case ${idx + 1}`}`);
+                        setBottomTab("testcase");
+                        toast.success(`Loaded ${tc.name || `Case ${index + 1}`}`);
                       }}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-mono transition border ${
-                        isSelected
-                          ? "border-primary bg-primary/20 text-primary font-semibold shadow-sm"
-                          : "border-border/70 bg-card/60 text-muted-foreground hover:bg-card hover:text-foreground"
-                      }`}
+                      className="w-full rounded-lg border border-white/[0.08] bg-[#09090B]/60 p-3.5 text-left transition hover:border-primary/40"
                     >
-                      {tc.name || `Case ${idx + 1}`}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="stdin" className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
-                    Input
-                  </Label>
-                  <span className="text-[10px] font-mono uppercase text-muted-foreground/70">Editable</span>
-                </div>
-                <Textarea
-                  id="stdin"
-                  value={stdin}
-                  onChange={(event) => setStdin(event.target.value)}
-                  className="mt-2 min-h-[110px] border-border/80 bg-background/70 font-mono text-sm"
-                  placeholder="Enter test input or table data..."
-                  spellCheck={false}
-                />
-                {stdin.trim() && (
-                  <div className="mt-2 rounded-lg border border-border/60 bg-card/45 p-2.5 overflow-x-auto">
-                    <div className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground/80 mb-1">
-                      Input Table / Structure Preview
-                    </div>
-                    <FormattedTestCaseData value={stdin} />
-                  </div>
-                )}
-              </div>
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="expected-output" className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
-                    Expected output
-                  </Label>
-                  <span className="text-[10px] font-mono uppercase text-muted-foreground/70">Editable</span>
-                </div>
-                <Textarea
-                  id="expected-output"
-                  value={expectedOutput}
-                  onChange={(event) => setExpectedOutput(event.target.value)}
-                  className="mt-2 min-h-[110px] border-border/80 bg-background/70 font-mono text-sm"
-                  placeholder="Enter expected result table or value..."
-                  spellCheck={false}
-                />
-                {expectedOutput.trim() && (
-                  <div className="mt-2 rounded-lg border border-border/60 bg-card/45 p-2.5 overflow-x-auto">
-                    <div className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground/80 mb-1">
-                      Expected Output Table / Structure Preview
-                    </div>
-                    <FormattedTestCaseData value={expectedOutput} />
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Sandbox Execution Output & Comparison */}
-            {lastResult && (
-              <div className="mt-2 rounded-[1rem] border border-border/80 bg-background/60 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
-                  <div className="flex items-center gap-2">
-                    <TerminalSquare className="h-4 w-4 text-primary" />
-                    <span className="text-xs uppercase font-mono tracking-wider text-foreground font-semibold">
-                      Execution Results: {statusLabel(lastResult.status)}
-                    </span>
-                  </div>
-                  <span className={`rounded-full px-2.5 py-0.5 text-xs uppercase tracking-wider font-mono border ${statusTone(lastResult.status)}`}>
-                    {lastResult.status} ({Math.round(lastResult.score)}%)
-                  </span>
-                </div>
-
-                {lastResult.testResults && lastResult.testResults.length > 0 ? (
-                  <div className="mt-3 space-y-3">
-                    {lastResult.testResults.map((tc, idx) => (
-                      <div key={idx} className="rounded-lg border border-border/70 bg-card/40 p-3">
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className="text-xs font-semibold text-foreground/90 font-mono">
-                            {String(tc.name || `Case ${idx + 1}`)}
-                          </span>
-                          <span className={`rounded px-2 py-0.5 text-[11px] font-medium font-mono uppercase ${
-                            tc.passed !== false
-                              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-400/30"
-                              : "bg-rose-500/15 text-rose-300 border border-rose-400/30"
-                          }`}>
-                            {tc.passed !== false ? "Passed ✓" : "Wrong Answer ✗"}
-                          </span>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="text-xs font-semibold text-[#F3EBDD]">
+                          {tc.name || `Case ${index + 1}`}
+                        </span>
+                        <span className="text-[10px] uppercase tracking-wider text-primary">Use case</span>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <div className="rounded border border-white/[0.06] bg-[#121215] p-2 overflow-x-auto">
+                          <span className="text-[10px] font-mono uppercase text-zinc-500 block mb-1">Input</span>
+                          <FormattedTestCaseData value={tc.input} fallback="No input" />
                         </div>
-                        <div className="grid gap-2 md:grid-cols-3 text-xs">
-                          <div className="overflow-x-auto rounded border border-border/50 bg-background/60 p-2">
-                            <span className="text-[10px] text-muted-foreground uppercase font-mono block mb-1">Input</span>
-                            <FormattedTestCaseData value={String(tc.input || "")} fallback="Empty" />
-                          </div>
-                          <div className="overflow-x-auto rounded border border-border/50 bg-background/60 p-2">
-                            <span className="text-[10px] text-muted-foreground uppercase font-mono block mb-1">Expected Output</span>
-                            <FormattedTestCaseData value={String(tc.expectedOutput || "")} fallback="Empty" />
-                          </div>
-                          <div className="overflow-x-auto rounded border border-border/50 bg-background/60 p-2">
-                            <span className="text-[10px] text-muted-foreground uppercase font-mono block mb-1">Actual Output</span>
-                            <FormattedTestCaseData value={String(tc.actualOutput || tc.expectedOutput || "")} fallback="None" />
-                          </div>
+                        <div className="rounded border border-white/[0.06] bg-[#121215] p-2 overflow-x-auto">
+                          <span className="text-[10px] font-mono uppercase text-zinc-500 block mb-1">Expected</span>
+                          <FormattedTestCaseData value={tc.expectedOutput} fallback="No expected output" />
                         </div>
                       </div>
-                    ))}
-                  </div>
+                    </button>
+                  ))
                 ) : (
-                  <div className="mt-3 overflow-x-auto rounded border border-border/50 bg-card/40 p-3">
-                    <span className="text-[10px] text-muted-foreground uppercase font-mono block mb-1">Actual Sandbox Output</span>
-                    <FormattedTestCaseData value={lastResult.stdout || expectedOutput || ""} fallback="No output" />
-                  </div>
+                  <p className="py-6 text-center text-xs text-zinc-500">
+                    No preset test cases for this problem. Add custom input in the Testcase tab on the right.
+                  </p>
                 )}
               </div>
             )}
-          </div>
-
-          <div className="mt-5 flex flex-wrap gap-3">
-            <Button
-              type="button"
-              className="h-11 gap-2"
-              disabled={runDisabled}
-              onClick={() => runMutation.mutate()}
-            >
-              {runMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-              {runMutation.isPending ? "Running..." : "Run code"}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 gap-2 border-border/80 bg-background/70"
-              disabled={runDisabled || submitMutation.isPending}
-              onClick={() => submitMutation.mutate()}
-            >
-              {submitMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              {submitMutation.isPending ? "Submitting..." : "Submit final"}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-11 gap-2 text-muted-foreground"
-              onClick={() => {
-                setSourceTouched(false);
-                setSourceCode(getStarterCodeForLanguage(problem, selectedLanguage, selectedLanguageInfo));
-              }}
-            >
-              <RefreshCcw className="h-4 w-4" />
-              Reset starter
-            </Button>
           </div>
         </section>
 
-        <aside className="grid gap-6 content-start">
-          <ResultPanel result={lastResult} />
-
-          <section className="surface-panel p-5">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Submission history</p>
-                <h3 className="mt-2 font-heading text-2xl text-foreground">Recent runs</h3>
-              </div>
+        {/* RIGHT PANE: Code Editor + Compiler/Execution Drawer */}
+        <section className="flex min-h-[540px] flex-col gap-3 overflow-hidden">
+          {/* Code Editor Panel */}
+          <div className="flex flex-[1.2] min-h-[300px] flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-[#121215]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-3 py-2">
               <div className="flex items-center gap-2">
-                {submissions.length > 0 && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8 border-destructive/30 px-2 text-xs text-destructive hover:bg-destructive/10"
-                    onClick={() => clearSubmissionsMutation.mutate()}
-                    disabled={clearSubmissionsMutation.isPending}
-                    title="Clear submission history"
+                <Select
+                  value={selectedLanguage}
+                  onValueChange={(value) => {
+                    const nextLanguageInfo = languages.find((language) => language.key === value);
+                    setSelectedLanguage(value);
+                    if (!sourceTouched) {
+                      setSourceCode(getStarterCodeForLanguage(problem, value, nextLanguageInfo));
+                    }
+                  }}
+                >
+                  <SelectTrigger
+                    aria-label="Programming language"
+                    className="h-8 w-[160px] border-white/10 bg-[#09090B] text-xs"
                   >
-                    <Trash2 className="mr-1 h-3.5 w-3.5" />
-                    Clear
-                  </Button>
-                )}
-                {isSqlLanguage(selectedLanguage) ? (
-                  <Database className="h-5 w-5 text-primary" />
-                ) : (
-                  <Code2 className="h-5 w-5 text-primary" />
-                )}
+                    <SelectValue placeholder="Language" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {languages.map((language: CodingLanguage) => (
+                      <SelectItem key={language.key} value={language.key}>
+                        {language.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs text-zinc-400 hover:text-[#F3EBDD]"
+                  onClick={() => {
+                    setSourceTouched(false);
+                    setSourceCode(getStarterCodeForLanguage(problem, selectedLanguage, selectedLanguageInfo));
+                  }}
+                >
+                  <RefreshCcw className="h-3.5 w-3.5" />
+                  Reset
+                </Button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 border-white/15 bg-[#09090B] text-xs text-[#F3EBDD] hover:border-primary/40"
+                  disabled={runDisabled}
+                  onClick={() => runMutation.mutate()}
+                >
+                  {runMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                  {runMutation.isPending ? "Running..." : "Run"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  disabled={runDisabled}
+                  onClick={() => submitMutation.mutate()}
+                >
+                  {submitMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                  {submitMutation.isPending ? "Submitting..." : "Submit"}
+                </Button>
               </div>
             </div>
 
-            <div className="mt-4 grid gap-3">
-              {submissions.length ? submissions.map((submission) => (
-                <div
-                  key={submission.id}
-                  onClick={() => setLastResult(submission)}
-                  className="cursor-pointer rounded-[1rem] border border-border/80 bg-card/60 px-4 py-3 text-left transition hover:border-primary/30 hover:bg-background/60"
+            {(selectedLanguageInfo?.setupWarning || selectedLanguageInfo?.unavailableReason) && (
+              <div className="border-b border-amber-500/20 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
+                {selectedLanguageInfo.setupWarning || selectedLanguageInfo.unavailableReason}
+              </div>
+            )}
+
+            <Textarea
+              id="source-code"
+              aria-label="Source code editor"
+              value={sourceCode}
+              onChange={(event) => {
+                setSourceTouched(true);
+                setSourceCode(event.target.value);
+              }}
+              className="flex-1 w-full resize-none rounded-none border-0 bg-[#09090B] p-4 font-mono text-[13px] leading-6 text-[#F3EBDD] focus-visible:ring-0"
+              spellCheck={false}
+            />
+          </div>
+
+          {/* Bottom Console: Testcase / Result / History */}
+          <div className="flex flex-[0.8] min-h-[220px] flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-[#121215]">
+            <div className="flex items-center justify-between border-b border-white/[0.07] px-3">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setBottomTab("testcase")}
+                  className={`border-b-2 px-3 py-2 text-xs font-medium transition ${
+                    bottomTab === "testcase"
+                      ? "border-primary text-[#F3EBDD]"
+                      : "border-transparent text-zinc-400 hover:text-[#F3EBDD]"
+                  }`}
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="text-sm font-medium text-foreground">{submission.problem.title}</p>
-                    <div className="flex items-center gap-2">
-                      <span className={`rounded-full border px-2 py-1 text-[10px] uppercase tracking-[0.14em] ${statusTone(submission.status)}`}>
-                        {Math.round(submission.score)}%
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          deleteSubmissionMutation.mutate(submission.id);
-                        }}
-                        disabled={deleteSubmissionMutation.isPending}
-                        className="rounded-lg p-1 text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
-                        title="Delete submission"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                  Testcase
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBottomTab("result")}
+                  className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition ${
+                    bottomTab === "result"
+                      ? "border-primary text-[#F3EBDD]"
+                      : "border-transparent text-zinc-400 hover:text-[#F3EBDD]"
+                  }`}
+                >
+                  Result
+                  {lastResult && (
+                    <span className={`h-1.5 w-1.5 rounded-full ${lastResult.status === "accepted" ? "bg-emerald-400" : "bg-primary"}`} />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBottomTab("history")}
+                  className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition ${
+                    bottomTab === "history"
+                      ? "border-primary text-[#F3EBDD]"
+                      : "border-transparent text-zinc-400 hover:text-[#F3EBDD]"
+                  }`}
+                >
+                  <History className="h-3 w-3" />
+                  History ({submissions.length})
+                </button>
+              </div>
+              {bottomTab === "history" && submissions.length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 gap-1 px-2 text-[11px] text-rose-300 hover:bg-rose-500/10 hover:text-rose-200"
+                  onClick={() => clearSubmissionsMutation.mutate()}
+                  disabled={clearSubmissionsMutation.isPending}
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Clear
+                </Button>
+              )}
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3.5">
+              {bottomTab === "testcase" && (
+                <div className="space-y-3">
+                  {!!testCases.length && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {testCases.map((tc, idx) => {
+                        const isSelected =
+                          stdin === (tc.input || "") && expectedOutput === (tc.expectedOutput || "");
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => {
+                              setStdin(tc.input || "");
+                              setExpectedOutput(tc.expectedOutput || "");
+                            }}
+                            className={`rounded-md px-2.5 py-1 text-[11px] font-mono border transition ${
+                              isSelected
+                                ? "border-primary/50 bg-primary/15 text-[#F3EBDD]"
+                                : "border-white/[0.08] bg-[#09090B] text-zinc-400 hover:text-[#F3EBDD]"
+                            }`}
+                          >
+                            {tc.name || `Case ${idx + 1}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div>
+                      <Label htmlFor="stdin" className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                        Input
+                      </Label>
+                      <Textarea
+                        id="stdin"
+                        value={stdin}
+                        onChange={(event) => setStdin(event.target.value)}
+                        className="mt-1.5 min-h-[96px] border-white/10 bg-[#09090B] font-mono text-xs text-[#F3EBDD]"
+                        placeholder="Enter test input..."
+                        spellCheck={false}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="expected-output" className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                        Expected output
+                      </Label>
+                      <Textarea
+                        id="expected-output"
+                        value={expectedOutput}
+                        onChange={(event) => setExpectedOutput(event.target.value)}
+                        className="mt-1.5 min-h-[96px] border-white/10 bg-[#09090B] font-mono text-xs text-[#F3EBDD]"
+                        placeholder="Enter expected output..."
+                        spellCheck={false}
+                      />
                     </div>
                   </div>
-                  <p className="mt-2 text-xs uppercase tracking-[0.16em] text-muted-foreground">
-                    {submission.language} / {statusLabel(submission.status)}
-                  </p>
                 </div>
-              )) : (
-                <div className="rounded-[1rem] border border-border/80 bg-card/60 px-4 py-4 text-sm text-muted-foreground">
-                  Runs and final submissions will appear here.
+              )}
+
+              {bottomTab === "result" && <ResultContent result={lastResult} />}
+
+              {bottomTab === "history" && (
+                <div className="space-y-2">
+                  {submissions.length ? (
+                    submissions.map((submission) => (
+                      <div
+                        key={submission.id}
+                        onClick={() => {
+                          setLastResult(submission);
+                          setBottomTab("result");
+                        }}
+                        className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-white/[0.07] bg-[#09090B]/60 px-3 py-2.5 transition hover:border-primary/35"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium text-[#F3EBDD]">
+                            {submission.problem.title}
+                          </p>
+                          <p className="mt-0.5 text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                            {submission.language} / {statusLabel(submission.status)}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className={`rounded-full border px-2 py-0.5 text-[10px] font-mono ${statusTone(submission.status)}`}>
+                            {Math.round(submission.score)}%
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              deleteSubmissionMutation.mutate(submission.id);
+                            }}
+                            disabled={deleteSubmissionMutation.isPending}
+                            className="rounded p-1 text-zinc-500 transition hover:bg-rose-500/10 hover:text-rose-300"
+                            aria-label={`Delete ${submission.language || "code"} submission for ${submission.problem.title || "problem"}`}
+                            title="Delete submission"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="py-6 text-center text-xs text-zinc-500">
+                      Runs and final submissions will appear here.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
-          </section>
-
-          {lastResult?.status === "accepted" && lastResult.analysis?.finalized === true && (
-            <div className="rounded-[1.15rem] border border-emerald-400/20 bg-emerald-500/10 p-4 text-emerald-100">
-              <div className="flex items-center gap-3">
-                <CheckCircle2 className="h-5 w-5" />
-                <p className="text-sm">This submission is strong enough to count toward task progress.</p>
-              </div>
-            </div>
-          )}
-        </aside>
+          </div>
+        </section>
       </div>
     </div>
   );

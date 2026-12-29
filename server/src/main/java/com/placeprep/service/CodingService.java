@@ -702,32 +702,85 @@ public class CodingService {
         return null;
     }
 
-    private static String cleanText(String s) {
-        if (s == null) return "";
-        return s.replaceAll("<[^>]+>", "")
+    private static String decodeHtmlEntities(String s) {
+        if (s == null || s.isEmpty()) return "";
+        String out = s
                 .replace("&nbsp;", " ")
+                .replace("&#160;", " ")
                 .replace("&quot;", "\"")
+                .replace("&#34;", "\"")
+                .replace("&#39;", "'")
+                .replace("&#x27;", "'")
+                .replace("&apos;", "'")
                 .replace("&lt;", "<")
                 .replace("&gt;", ">")
-                .replace("&amp;", "&")
+                .replace("&le;", "<=")
+                .replace("&ge;", ">=")
+                .replace("&ne;", "!=")
+                .replace("&minus;", "-")
+                .replace("&ndash;", "-")
+                .replace("&mdash;", " - ")
+                .replace("&times;", "x")
+                .replace("&middot;", "*")
+                .replace("&bull;", "•")
+                .replace("&hellip;", "...")
+                .replace("&sup2;", "^2")
+                .replace("&sup3;", "^3")
+                .replace("&amp;", "&");
+        // Decode remaining numeric decimal entities (e.g., &#8217;)
+        Matcher dec = Pattern.compile("&#(\\d+);").matcher(out);
+        StringBuffer sb = new StringBuffer();
+        while (dec.find()) {
+            try {
+                int cp = Integer.parseInt(dec.group(1));
+                dec.appendReplacement(sb, Matcher.quoteReplacement(new String(Character.toChars(cp))));
+            } catch (Exception ignored) {
+                dec.appendReplacement(sb, Matcher.quoteReplacement(dec.group(0)));
+            }
+        }
+        dec.appendTail(sb);
+        // Normalize escaped literal newlines/tabs and non-breaking spaces
+        return sb.toString()
+                .replace("\u00A0", " ")
+                .replace("\\r\\n", "\n")
+                .replace("\\n", "\n")
+                .replace("\\t", "  ")
+                .replace("\r\n", "\n")
+                .replace("\r", "\n");
+    }
+
+    private static String cleanText(String s) {
+        if (s == null) return "";
+        String noTags = s
+                .replaceAll("<sup>\\s*(.*?)\\s*</sup>", "^$1")
+                .replaceAll("<sub>\\s*(.*?)\\s*</sub>", "_$1")
+                .replaceAll("(?i)<br\\s*/?>", "\n")
+                .replaceAll("<[^>]+>", "");
+        return decodeHtmlEntities(noTags)
+                .replaceAll("(?m)^\\s*[-—–]{2,}\\s*$", "")
+                .replaceAll("\n{3,}", "\n\n")
                 .trim();
     }
 
     private static String cleanHtmlDescription(String html) {
         if (html == null) return "";
         String s = html;
-        s = s.replaceAll("<pre[^>]*>", "\n```\n");
-        s = s.replaceAll("</pre>", "\n```\n");
-        s = s.replaceAll("</?(?:p|div)[^>]*>", "\n");
-        s = s.replaceAll("</?(?:strong|b)[^>]*>", "**");
-        s = s.replaceAll("</?(?:em|i)[^>]*>", "*");
-        s = s.replaceAll("<code>", "`").replaceAll("</code>", "`");
+        s = s.replaceAll("(?i)<br\\s*/?>", "\n");
+        s = s.replaceAll("(?i)<sup>\\s*(.*?)\\s*</sup>", "^$1");
+        s = s.replaceAll("(?i)<sub>\\s*(.*?)\\s*</sub>", "_$1");
+        s = s.replaceAll("(?i)<li[^>]*>", "\n• ");
+        s = s.replaceAll("(?i)</li>", "");
+        s = s.replaceAll("(?i)</?(?:p|div|ul|ol|blockquote|h[1-6])[^>]*>", "\n");
+        s = s.replaceAll("(?i)<pre[^>]*>", "\n");
+        s = s.replaceAll("(?i)</pre>", "\n");
+        s = s.replaceAll("(?i)</?(?:strong|b|em|i|code|span|a)[^>]*>", "");
         s = s.replaceAll("<[^>]+>", "");
-        s = s.replace("&nbsp;", " ")
-                .replace("&quot;", "\"")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replace("&amp;", "&");
+        s = decodeHtmlEntities(s);
+        // Strip stray horizontal rule / lone dash artifacts outside SQL tables
+        s = s.replaceAll("(?m)^\\s*[-—–*]{2,}\\s*$", "");
+        s = s.replaceAll("(?m)^\\s*-\\s+$", "");
+        s = s.replaceAll("[ \\t]{2,}", " ");
+        s = s.replaceAll("(?m)^\\s+$", "");
         return s.replaceAll("\n{3,}", "\n\n").trim();
     }
 
@@ -829,21 +882,22 @@ public class CodingService {
                     if (tcObj != null) {
                         testCases.add(Map.of(
                                 "name", "Case " + cIdx,
-                                "input", String.valueOf(tcObj).trim(),
-                                "expectedOutput", "Accepted Output"
+                                "input", cleanText(String.valueOf(tcObj)),
+                                "expectedOutput", ""
                         ));
                         cIdx++;
                     }
                 }
             }
 
-            if (testCases.isEmpty()) {
-                testCases.add(Map.of("name", "Default Case", "input", "1", "expectedOutput", "1"));
-            }
-
             List<String> examples = new ArrayList<>();
             for (Map<String, String> tc : testCases) {
-                examples.add("Input:\n" + tc.get("input") + "\nOutput:\n" + tc.get("expectedOutput"));
+                String out = tc.get("expectedOutput");
+                if (out != null && !out.isBlank()) {
+                    examples.add("Input: " + tc.get("input") + "\nOutput: " + out);
+                } else {
+                    examples.add("Input: " + tc.get("input"));
+                }
             }
 
             List<String> constraints = new ArrayList<>();
@@ -991,37 +1045,27 @@ public class CodingService {
                 }
             }
 
-            // Fallback test case if none parsed from HTML
+            // Fallback test case if none parsed from HTML (leave expectedOutput blank instead of fabricating text)
             if (testCases.isEmpty()) {
                 Object exTc = json.get("exampleTestcases");
                 if (exTc != null && !String.valueOf(exTc).isBlank()) {
-                    String[] lines = String.valueOf(exTc).trim().split("\n");
-                    if (lines.length >= 2) {
-                        testCases.add(Map.of(
-                                "name", "Example 1",
-                                "input", lines[0] + "\n" + lines[1],
-                                "expectedOutput", "Optimal Output"
-                        ));
-                    } else {
-                        testCases.add(Map.of(
-                                "name", "Case 1",
-                                "input", String.valueOf(exTc).trim(),
-                                "expectedOutput", "Accepted"
-                        ));
-                    }
-                } else {
                     testCases.add(Map.of(
-                            "name", "Default Case",
-                            "input", "1",
-                            "expectedOutput", "1"
+                            "name", "Case 1",
+                            "input", cleanText(String.valueOf(exTc)),
+                            "expectedOutput", ""
                     ));
                 }
             }
 
-            // Extract examples
+            // Extract examples cleanly
             List<String> examples = new ArrayList<>();
             for (Map<String, String> tc : testCases) {
-                examples.add("Input:\n" + tc.get("input") + "\nOutput:\n" + tc.get("expectedOutput"));
+                String out = tc.get("expectedOutput");
+                if (out != null && !out.isBlank()) {
+                    examples.add("Input: " + tc.get("input") + "\nOutput: " + out);
+                } else {
+                    examples.add("Input: " + tc.get("input"));
+                }
             }
 
             // Constraints

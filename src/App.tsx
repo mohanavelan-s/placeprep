@@ -80,6 +80,8 @@ function TitleUpdater() {
       "/progress": "Progress Intel",
       "/profile": "Profile",
       "/settings": "Settings",
+      "/launchpad": "Career Launchpad",
+      "/interview-studio": "Interview Studio",
       "/billing/confirm": "Confirm Billing",
       "/ai-mentor": "Nocturne Mentor",
       "/privacy": "Privacy Policy",
@@ -89,8 +91,9 @@ function TitleUpdater() {
     const pageName = location.pathname.startsWith("/coding-lab")
       ? pageNameMap["/coding-lab"]
       : pageNameMap[location.pathname] || "PlacePrep";
+    const translated = t(pageName);
 
-    document.title = `${t(pageName)} | PlacePrep`;
+    document.title = translated === "PlacePrep" ? "PlacePrep" : `${translated} | PlacePrep`;
   }, [location.pathname, t]);
 
   return null;

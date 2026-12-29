@@ -484,14 +484,17 @@ export default function AdminStudentOversightPanel({
   const studentsQuery = useQuery({
     queryKey: ["coach", "students"],
     queryFn: fetchCoachStudents,
+    staleTime: 60_000,
   });
   const groupsQuery = useQuery({
     queryKey: ["coach", "groups"],
     queryFn: fetchCoachGroups,
+    staleTime: 60_000,
   });
   const groupCandidatesQuery = useQuery({
     queryKey: ["coach", "group-candidates"],
     queryFn: fetchCoachGroupCandidates,
+    staleTime: 60_000,
   });
 
   useQueryErrorLogger("AdminStudentOversightPanel:students", studentsQuery.error);

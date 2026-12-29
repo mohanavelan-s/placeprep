@@ -321,29 +321,26 @@ public class RoleResearchService {
                     "Inference requiring confirmation"
             ));
 
+            List<String> roleSkills = resolveRoleSkills(targetRole, stdBp.roleSkills());
             List<Map<String, Object>> comps = new ArrayList<>();
-            for (int i = 0; i < stdBp.roleSkills().size(); i++) {
-                String skill = stdBp.roleSkills().get(i);
+            for (int i = 0; i < roleSkills.size(); i++) {
+                String skill = roleSkills.get(i);
                 comps.add(Map.of(
                         "name", skill,
                         "priority", i < 3 ? "critical" : "core",
-                        "reason", "Foundational expectation across software engineering technical assessments.",
-                        "source", "General SDE Industry Standard"
+                        "reason", "Foundational expectation for " + targetRole + " technical assessments.",
+                        "source", "Industry Standard (" + targetRole + ")"
                 ));
             }
             report.coreCompetencies = comps;
 
-            List<String> dTopics = new ArrayList<>();
-            for (CompanyBlueprint.InterviewStage stg : stdBp.stages()) {
-                dTopics.addAll(stg.coreTopics());
-            }
-            report.diagnosticTopics = dTopics.stream().distinct().limit(6).toList();
+            report.diagnosticTopics = resolveRoleDiagnosticTopics(targetRole, stdBp);
 
             report.evidenceSummary.put("isGeneralGuidance", true);
             report.evidenceSummary.put("guidanceClassification", "General Role Guidance (Unverified Company Specifics)");
             report.evidenceSummary.put("researchConfidence", "provisional");
             report.evidenceSummary.put("assessmentPlatform", stdBp.assessmentPlatform());
-            report.evidenceSummary.put("limitationsNotice", "No verified company-specific blueprint available for " + companyLabel + ". Applying standard software engineering industry curriculum and rubrics.");
+            report.evidenceSummary.put("limitationsNotice", "No verified company-specific blueprint available for " + companyLabel + ". Applying role-tailored " + targetRole + " industry curriculum and rubrics.");
         }
 
         boolean hasOfficial = report.sources.stream().anyMatch(s -> s.confidence != null && s.confidence.contains("Official"));
@@ -425,6 +422,80 @@ public class RoleResearchService {
                         )
                 )
         );
+    }
+
+    private List<String> resolveRoleSkills(String targetRole, List<String> fallback) {
+        String r = targetRole == null ? "" : targetRole.toLowerCase(Locale.ROOT);
+        if (r.contains("data analyst") || r.contains("business analyst") || r.contains("bi ")) {
+            return List.of("SQL Joins, Subqueries & Window Functions", "Statistics, Hypothesis Testing & A/B Tests", "BI Dashboards (Power BI / Tableau) & KPI Design", "Python (Pandas) & Data Cleaning", "Business Storytelling & Insight Communication");
+        }
+        if (r.contains("data eng") || r.contains("etl") || r.contains("warehouse")) {
+            return List.of("Advanced SQL & Query Plan Tuning", "Data Modeling (Star / Snowflake Schema)", "ETL / ELT Pipelines & Orchestration (Airflow)", "Distributed Processing (Spark / Partitioning)", "Data Quality, Schema Evolution & Reliability");
+        }
+        if (r.contains("ai") || r.contains("machine learning") || r.contains("ml") || r.contains("data sci") || r.contains("nlp") || r.contains("llm")) {
+            return List.of("Python, NumPy Vectorization & Linear Algebra", "Classical ML, Regularization & Feature Engineering", "Deep Learning, Transformers & Attention", "Model Evaluation (Precision/Recall, ROC-AUC, Calibration)", "ML Systems, RAG & Production Serving");
+        }
+        if (r.contains("devops") || r.contains("sre") || r.contains("cloud") || r.contains("infra")) {
+            return List.of("Linux Internals & Networking", "Containers & Kubernetes Orchestration", "CI/CD Pipelines & GitOps Automation", "Infrastructure as Code (Terraform / Cloud)", "Observability, Metrics & SLO Incident Response");
+        }
+        if (r.contains("security") || r.contains("cyber") || r.contains("appsec") || r.contains("infosec")) {
+            return List.of("OWASP Top 10 & Secure Coding", "Authentication & Authorization (OAuth 2.1 / JWT / PKCE)", "Threat Modeling & Risk Assessment", "Network Security & TLS/Cryptography", "Incident Response, Logging & Audit Trails");
+        }
+        if (r.contains("qa") || r.contains("sdet") || r.contains("test")) {
+            return List.of("Test Pyramid & Boundary Value Analysis", "API & Contract Testing Automation", "UI Automation (Playwright / Selenium)", "CI Gating, Flakiness Reduction & Debugging", "Core Data Structures & Scripting");
+        }
+        if (r.contains("mobile") || r.contains("android") || r.contains("ios")) {
+            return List.of("Native UI Architecture (Compose / SwiftUI)", "Lifecycle, State Management & Concurrency", "Offline Caching, Networking & Auth Flows", "Rendering Performance & Memory Profiling", "Testing & Release Quality");
+        }
+        if (r.contains("front") || r.contains("react") || r.contains("ui")) {
+            return List.of("JavaScript Event Loop, Async & TypeScript", "React State, Reconciliation & Hook Performance", "Core Web Vitals (LCP, CLS, INP)", "Semantic HTML, CSS Layout & Accessibility", "Frontend Testing & Bundle Architecture");
+        }
+        if (r.contains("full")) {
+            return List.of("Frontend UI Architecture (React / TypeScript)", "Backend API Design, Auth & Validation", "Relational Databases, SQL & Indexing", "End-to-End Integration, Caching & Deployment", "Core Data Structures & Debugging");
+        }
+        if (r.contains("back")) {
+            return List.of("REST / gRPC API Design & Concurrency", "Relational Databases, ACID & Indexing", "Caching, Queues & Distributed Reliability", "Data Structures & Algorithmic Efficiency", "Observability, Security & System Design");
+        }
+        return fallback;
+    }
+
+    private List<String> resolveRoleDiagnosticTopics(String targetRole, CompanyBlueprint stdBp) {
+        String r = targetRole == null ? "" : targetRole.toLowerCase(Locale.ROOT);
+        if (r.contains("data analyst") || r.contains("business analyst") || r.contains("bi ")) {
+            return List.of("SQL Window Functions", "Aggregations & GROUP BY", "Descriptive Statistics", "A/B Testing & p-values", "KPI Framing", "SQL Joins");
+        }
+        if (r.contains("data eng") || r.contains("etl") || r.contains("warehouse")) {
+            return List.of("Star Schema Modeling", "ETL Idempotency", "Partitioning & Skew", "Window Functions", "Query Execution Plans", "Orchestration");
+        }
+        if (r.contains("ai") || r.contains("machine learning") || r.contains("ml") || r.contains("data sci") || r.contains("nlp") || r.contains("llm")) {
+            return List.of("Loss & Optimization", "Evaluation Metrics", "Regularization & Overfitting", "Transformers & Attention", "RAG & Embeddings", "Matrix Algorithms");
+        }
+        if (r.contains("devops") || r.contains("sre") || r.contains("cloud") || r.contains("infra")) {
+            return List.of("Kubernetes Scheduling", "CI/CD Pipelines", "Terraform State", "SLIs / SLOs & Alerting", "Linux Networking", "Interval Aggregation");
+        }
+        if (r.contains("security") || r.contains("cyber") || r.contains("appsec") || r.contains("infosec")) {
+            return List.of("OWASP Top 10", "OAuth 2.1 & PKCE", "XSS / CSRF Mitigation", "SQL Injection Defense", "Least Privilege IAM", "Input Validation");
+        }
+        if (r.contains("qa") || r.contains("sdet") || r.contains("test")) {
+            return List.of("Test Pyramid", "Boundary Value Testing", "API Contract Testing", "Flaky Test Isolation", "Regression Strategy", "Deduplication");
+        }
+        if (r.contains("mobile") || r.contains("android") || r.contains("ios")) {
+            return List.of("Component Lifecycle", "Unidirectional State", "Coroutines & Async", "Offline Caching", "Frame Performance", "API Security");
+        }
+        if (r.contains("front") || r.contains("react") || r.contains("ui")) {
+            return List.of("Event Loop", "React Reconciliation", "Core Web Vitals", "Accessibility (WCAG)", "CSS Layout", "String Parsing");
+        }
+        if (r.contains("full")) {
+            return List.of("React State Flow", "REST API Contracts", "SQL Indexing", "Auth & Sessions", "Caching", "Core DSA");
+        }
+        if (r.contains("back")) {
+            return List.of("ACID & MVCC", "B+ Tree Indexing", "Caching & Mutex Locks", "Idempotency & Queues", "Concurrency", "Intervals & LRU");
+        }
+        List<String> dTopics = new ArrayList<>();
+        for (CompanyBlueprint.InterviewStage stg : stdBp.stages()) {
+            dTopics.addAll(stg.coreTopics());
+        }
+        return dTopics.stream().distinct().limit(6).toList();
     }
 
     private List<String> extractStatedSkillsFromJobDescription(String jd) {
