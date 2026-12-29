@@ -239,7 +239,15 @@ public class AssessmentService {
                 ? list.stream().map(String::valueOf).toList()
                 : List.of("Arrays", "Binary Search", "Trees", "SQL", "Dynamic Programming");
 
-        List<Map<String, Object>> questions = buildQuestionsForType(type, targetTopics, activePlan);
+        String requestedRole = payload.get("targetRole") instanceof String s && !s.isBlank() ? s.trim() : null;
+        String effectiveRole = requestedRole != null
+                ? requestedRole
+                : (activePlan.get("targetRole") instanceof String pr && !pr.isBlank()
+                        ? pr.trim()
+                        : (user.getTargetRole() != null && !user.getTargetRole().isBlank() ? user.getTargetRole().trim() : "Software Development Engineer"));
+
+        long sessionSeed = System.nanoTime() ^ Objects.hash(user.getId(), effectiveRole.toLowerCase(Locale.ROOT), type, scope);
+        List<Map<String, Object>> questions = buildQuestionsForType(type, targetTopics, activePlan, effectiveRole, sessionSeed);
 
         AssessmentSession session = new AssessmentSession();
         session.setUserId(user.getId());
@@ -252,9 +260,10 @@ public class AssessmentService {
 
         Map<String, Object> metadata = new HashMap<>();
         metadata.put("scope", scope);
-        metadata.put("targetRole", activePlan.get("targetRole"));
+        metadata.put("targetRole", effectiveRole);
         metadata.put("companyName", activePlan.get("companyName"));
         metadata.put("version", activePlan.get("version"));
+        metadata.put("randomized", true);
         session.setMetadata(metadata);
 
         AssessmentSession created = assessmentRepository.createSession(session);
@@ -549,233 +558,405 @@ public class AssessmentService {
         return s.replaceAll("[^a-zA-Z0-9()]", "").toLowerCase().trim();
     }
 
+    private String resolveAssessmentRoleKey(String targetRole) {
+        String r = targetRole == null ? "" : targetRole.toLowerCase(Locale.ROOT).trim();
+        if (r.contains("data analyst") || r.contains("business analyst") || r.contains("bi ") || r.contains("analytics")) return "data_analyst";
+        if (r.contains("data eng") || r.contains("etl") || r.contains("warehouse")) return "data_engineer";
+        if (r.contains("ai") || r.contains("machine learning") || r.contains("ml") || r.contains("deep learning") || r.contains("data sci") || r.contains("nlp") || r.contains("llm")) return "ai_engineer";
+        if (r.contains("devops") || r.contains("sre") || r.contains("cloud") || r.contains("infra") || r.contains("kubernetes")) return "devops_engineer";
+        if (r.contains("security") || r.contains("cyber") || r.contains("appsec") || r.contains("infosec")) return "security_engineer";
+        if (r.contains("qa") || r.contains("sdet") || r.contains("test eng") || r.contains("quality")) return "qa_engineer";
+        if (r.contains("android") || r.contains("ios") || r.contains("mobile") || r.contains("flutter") || r.contains("kotlin")) return "mobile_engineer";
+        if (r.contains("full stack") || r.contains("fullstack") || r.contains("full-stack")) return "full_stack";
+        if (r.contains("front") || r.contains("react") || r.contains("ui") || r.contains("web")) return "frontend_engineer";
+        if (r.contains("back") || r.contains("systems") || r.contains("distributed") || r.contains("platform") || r.contains("api")) return "backend_engineer";
+        return "software_engineer";
+    }
+
+    private Map<String, Object> dynamicMcq(String topic, String prompt, List<String> options, String correctLetter, String difficulty, int avgMin) {
+        List<Map<String, String>> choices = new ArrayList<>();
+        for (String opt : options) {
+            String label = opt.substring(0, 1).toUpperCase(Locale.ROOT);
+            String text = opt.length() > 3 ? opt.substring(3).trim() : opt;
+            choices.add(new LinkedHashMap<>(Map.of("id", label.toLowerCase(Locale.ROOT), "label", label, "text", text)));
+        }
+        Map<String, Object> q = new LinkedHashMap<>();
+        q.put("type", "mcq");
+        q.put("topic", topic);
+        q.put("prompt", prompt);
+        q.put("question", prompt);
+        q.put("options", new ArrayList<>(options));
+        q.put("choices", choices);
+        q.put("correctAnswer", correctLetter.toLowerCase(Locale.ROOT));
+        q.put("averageTimeMinutes", avgMin);
+        q.put("difficulty", difficulty);
+        return q;
+    }
+
+    private Map<String, Object> dynamicFillBlank(String topic, String prompt, String placeholder, String correct, List<String> accepted, String difficulty) {
+        Map<String, Object> q = new LinkedHashMap<>();
+        q.put("type", "fill_blank");
+        q.put("topic", topic);
+        q.put("prompt", prompt);
+        q.put("placeholder", placeholder);
+        q.put("correctAnswer", correct);
+        q.put("acceptedAnswers", accepted);
+        q.put("averageTimeMinutes", 2);
+        q.put("difficulty", difficulty);
+        return q;
+    }
+
+    private Map<String, Object> dynamicOrdering(String topic, String prompt, List<Map<String, String>> items, List<String> correctOrder, String difficulty) {
+        Map<String, Object> q = new LinkedHashMap<>();
+        q.put("type", "ordering");
+        q.put("topic", topic);
+        q.put("prompt", prompt);
+        q.put("items", items);
+        q.put("correctOrder", correctOrder);
+        q.put("averageTimeMinutes", 3);
+        q.put("difficulty", difficulty);
+        return q;
+    }
+
+    private Map<String, Object> dynamicCoding(String topic, String title, int lcNumber, String slug, String difficulty, String prompt) {
+        String url = "https://leetcode.com/problems/" + slug + "/";
+        Map<String, Object> q = new LinkedHashMap<>();
+        q.put("type", "coding");
+        q.put("topic", topic);
+        q.put("prompt", prompt);
+        q.put("taskTitle", title);
+        q.put("referenceLabel", "LeetCode #" + lcNumber);
+        q.put("referenceUrl", url);
+        q.put("leetcodeNumber", lcNumber);
+        q.put("averageTimeMinutes", 15);
+        q.put("difficulty", difficulty);
+        return q;
+    }
+
+    private void shuffleMcqChoices(Map<String, Object> q, Random rng) {
+        Object rawChoices = q.get("choices");
+        if (!(rawChoices instanceof List<?> list) || list.size() < 2) return;
+        String origCorrect = String.valueOf(q.get("correctAnswer")).trim().toLowerCase(Locale.ROOT);
+        List<Map<String, String>> copied = new ArrayList<>();
+        String correctText = null;
+        for (Object c : list) {
+            if (c instanceof Map<?, ?> cm) {
+                String cid = String.valueOf(cm.get("id")).toLowerCase(Locale.ROOT);
+                String ctext = String.valueOf(cm.get("text"));
+                if (cid.equals(origCorrect)) correctText = ctext;
+                copied.add(new LinkedHashMap<>(Map.of("id", cid, "text", ctext)));
+            }
+        }
+        if (correctText == null) return;
+        Collections.shuffle(copied, rng);
+        String[] letters = {"a", "b", "c", "d", "e", "f"};
+        List<Map<String, String>> newChoices = new ArrayList<>();
+        List<String> newOptions = new ArrayList<>();
+        String newCorrect = origCorrect;
+        for (int i = 0; i < copied.size() && i < letters.length; i++) {
+            String letter = letters[i];
+            String label = letter.toUpperCase(Locale.ROOT);
+            String text = copied.get(i).get("text");
+            if (text.equals(correctText)) newCorrect = letter;
+            newChoices.add(Map.of("id", letter, "label", label, "text", text));
+            newOptions.add(label + ". " + text);
+        }
+        q.put("choices", newChoices);
+        q.put("options", newOptions);
+        q.put("correctAnswer", newCorrect);
+    }
+
     private List<Map<String, Object>> buildQuestionsForType(String type, List<String> targetTopics, Map<String, Object> activePlan) {
-        List<Map<String, Object>> questions = new ArrayList<>();
-        String normalizedType = type != null ? type.toLowerCase().trim() : "mcq";
+        String role = activePlan != null && activePlan.get("targetRole") != null ? String.valueOf(activePlan.get("targetRole")) : "Software Engineer";
+        return buildQuestionsForType(type, targetTopics, activePlan, role, System.nanoTime());
+    }
+
+    public List<Map<String, Object>> buildQuestionsForType(
+            String type,
+            List<String> targetTopics,
+            Map<String, Object> activePlan,
+            String targetRole,
+            long sessionSeed
+    ) {
+        String normalizedType = type != null ? type.toLowerCase(Locale.ROOT).trim() : "mcq";
+        String roleKey = resolveAssessmentRoleKey(targetRole);
+        Random rng = new Random(sessionSeed);
+        List<Map<String, Object>> bank = new ArrayList<>();
 
         if ("ordering".equals(normalizedType)) {
-            questions.add(Map.of(
-                    "id", "q1",
-                    "type", "ordering",
-                    "topic", "Dynamic Programming Execution Flow",
-                    "prompt", "Arrange the sequential steps to solve an optimization problem using Dynamic Programming:",
-                    "items", List.of(
-                            Map.of("id", "step1", "text", "Characterize the optimal substructure and subproblem boundaries"),
-                            Map.of("id", "step2", "text", "Define state recurrence relation and transition dependencies"),
-                            Map.of("id", "step3", "text", "Establish base cases, memoization table, and initialization"),
-                            Map.of("id", "step4", "text", "Compute values bottom-up or memoize top-down with space reduction")
-                    ),
-                    "correctOrder", List.of("step1", "step2", "step3", "step4"),
-                    "averageTimeMinutes", 4,
-                    "difficulty", "medium"
-            ));
-
-            questions.add(Map.of(
-                    "id", "q2",
-                    "type", "ordering",
-                    "topic", "Binary Search Loop Invariant",
-                    "prompt", "Arrange the order of operations when executing a monotonic binary search:",
-                    "items", List.of(
-                            Map.of("id", "b1", "text", "Verify that the input domain satisfies monotonic order"),
-                            Map.of("id", "b2", "text", "Initialize search boundaries: low = 0 and high = N - 1"),
-                            Map.of("id", "b3", "text", "Calculate midpoint using mid = low + (high - low) / 2 to avoid overflow"),
-                            Map.of("id", "b4", "text", "Narrow interval strictly: low = mid + 1 or high = mid - 1 based on predicate")
-                    ),
-                    "correctOrder", List.of("b1", "b2", "b3", "b4"),
-                    "averageTimeMinutes", 3,
-                    "difficulty", "easy"
-            ));
-
-            questions.add(Map.of(
-                    "id", "q3",
-                    "type", "ordering",
-                    "topic", "SQL Query Execution Sequence",
-                    "prompt", "Arrange the physical execution sequence of clauses in an SQL relational engine:",
-                    "items", List.of(
-                            Map.of("id", "s1", "text", "FROM / JOIN clauses identify source tables and build intermediate relations"),
-                            Map.of("id", "s2", "text", "WHERE clause filters individual candidate rows"),
-                            Map.of("id", "s3", "text", "GROUP BY / HAVING aggregates rows and filters groups"),
-                            Map.of("id", "s4", "text", "SELECT clause computes projections, followed by ORDER BY and LIMIT")
-                    ),
-                    "correctOrder", List.of("s1", "s2", "s3", "s4"),
-                    "averageTimeMinutes", 3,
-                    "difficulty", "medium"
-            ));
-
-            return questions;
+            switch (roleKey) {
+                case "data_analyst" -> {
+                    bank.add(dynamicOrdering("SQL Execution Order", "Arrange the logical execution order of clauses inside an SQL query:",
+                            List.of(Map.of("id", "s1", "text", "FROM / JOIN resolves tables"), Map.of("id", "s2", "text", "WHERE filters individual rows"), Map.of("id", "s3", "text", "GROUP BY / HAVING aggregates groups"), Map.of("id", "s4", "text", "SELECT, ORDER BY, LIMIT return final output")),
+                            List.of("s1", "s2", "s3", "s4"), "medium"));
+                    bank.add(dynamicOrdering("A/B Test Lifecycle", "Arrange the stages of a reliable product A/B experiment:",
+                            List.of(Map.of("id", "a1", "text", "Define hypothesis, primary KPI, and guardrails"), Map.of("id", "a2", "text", "Compute required sample size and test duration"), Map.of("id", "a3", "text", "Randomly assign users and collect exposure logs"), Map.of("id", "a4", "text", "Check sample ratio mismatch and compute confidence intervals")),
+                            List.of("a1", "a2", "a3", "a4"), "medium"));
+                    bank.add(dynamicOrdering("Data Cleaning Pipeline", "Order the steps for preparing raw CSV sales logs for executive dashboards:",
+                            List.of(Map.of("id", "c1", "text", "Audit schema, types, and row counts"), Map.of("id", "c2", "text", "Deduplicate keys and handle NULL/missing values"), Map.of("id", "c3", "text", "Validate outliers against business rules"), Map.of("id", "c4", "text", "Aggregate KPIs and reconcile totals")),
+                            List.of("c1", "c2", "c3", "c4"), "easy"));
+                }
+                case "ai_engineer" -> {
+                    bank.add(dynamicOrdering("ML Training Pipeline", "Arrange the safe workflow to prevent data leakage in supervised ML:",
+                            List.of(Map.of("id", "m1", "text", "Split raw data into train, validation, and held-out test sets"), Map.of("id", "m2", "text", "Fit scalers/encoders on the training split only"), Map.of("id", "m3", "text", "Tune hyperparameters against validation metrics"), Map.of("id", "m4", "text", "Run a single unbiased evaluation on the test set")),
+                            List.of("m1", "m2", "m3", "m4"), "medium"));
+                    bank.add(dynamicOrdering("RAG Pipeline Flow", "Order the runtime stages of a Retrieval-Augmented Generation query:",
+                            List.of(Map.of("id", "r1", "text", "Embed the user query into a vector"), Map.of("id", "r2", "text", "Retrieve top-K relevant chunks via vector/hybrid search"), Map.of("id", "r3", "text", "Rerank and pack grounded context with citations"), Map.of("id", "r4", "text", "Generate response and verify groundedness")),
+                            List.of("r1", "r2", "r3", "r4"), "medium"));
+                    bank.add(dynamicOrdering("Transformer Attention", "Order the operations inside scaled dot-product self-attention:",
+                            List.of(Map.of("id", "t1", "text", "Project input embeddings into Q, K, and V matrices"), Map.of("id", "t2", "text", "Compute QK^T similarity scores and divide by sqrt(d_k)"), Map.of("id", "t3", "text", "Apply causal mask (if decoder) and softmax"), Map.of("id", "t4", "text", "Multiply attention weights by V")),
+                            List.of("t1", "t2", "t3", "t4"), "hard"));
+                }
+                case "backend_engineer", "full_stack" -> {
+                    bank.add(dynamicOrdering("Cache-Aside Read", "Order the cache-aside read path for a high-read API endpoint:",
+                            List.of(Map.of("id", "ca1", "text", "Check Redis cache for key"), Map.of("id", "ca2", "text", "On cache miss, query PostgreSQL"), Map.of("id", "ca3", "text", "Write serialized result to Redis with jittered TTL"), Map.of("id", "ca4", "text", "Return response to client")),
+                            List.of("ca1", "ca2", "ca3", "ca4"), "easy"));
+                    bank.add(dynamicOrdering("HTTP Request Lifecycle", "Order what happens for an authenticated HTTPS POST request:",
+                            List.of(Map.of("id", "h1", "text", "DNS lookup, TCP handshake, and TLS negotiation"), Map.of("id", "h2", "text", "Security filter validates JWT/session and RBAC"), Map.of("id", "h3", "text", "Service runs transactional business logic"), Map.of("id", "h4", "text", "Controller serializes JSON response with status code")),
+                            List.of("h1", "h2", "h3", "h4"), "medium"));
+                    bank.add(dynamicOrdering("SQL Query Execution", "Arrange the physical execution sequence of clauses in an SQL relational engine:",
+                            List.of(Map.of("id", "s1", "text", "FROM / JOIN clauses build source rows"), Map.of("id", "s2", "text", "WHERE filters individual candidate rows"), Map.of("id", "s3", "text", "GROUP BY / HAVING aggregates and filters groups"), Map.of("id", "s4", "text", "SELECT, ORDER BY, and LIMIT finalize output")),
+                            List.of("s1", "s2", "s3", "s4"), "medium"));
+                }
+                case "frontend_engineer" -> {
+                    bank.add(dynamicOrdering("Browser Event Loop", "Order execution inside one JavaScript event loop tick:",
+                            List.of(Map.of("id", "e1", "text", "Execute current synchronous call stack"), Map.of("id", "e2", "text", "Drain all queued Promise microtasks"), Map.of("id", "e3", "text", "Perform layout/paint frame updates if scheduled"), Map.of("id", "e4", "text", "Run the next setTimeout macrotask")),
+                            List.of("e1", "e2", "e3", "e4"), "medium"));
+                    bank.add(dynamicOrdering("Critical Rendering Path", "Order the browser steps from HTML bytes to pixels on screen:",
+                            List.of(Map.of("id", "cr1", "text", "Parse HTML into DOM and CSS into CSSOM"), Map.of("id", "cr2", "text", "Combine DOM and CSSOM into Render Tree"), Map.of("id", "cr3", "text", "Compute Layout geometry"), Map.of("id", "cr4", "text", "Paint layers and composite on GPU")),
+                            List.of("cr1", "cr2", "cr3", "cr4"), "medium"));
+                    bank.add(dynamicOrdering("React Update Cycle", "Order what happens when a user clicks a button triggering setState:",
+                            List.of(Map.of("id", "ru1", "text", "Enqueue state update inside event handler"), Map.of("id", "ru2", "text", "Re-render component to produce next virtual element tree"), Map.of("id", "ru3", "text", "Reconcile fiber diff against previous tree"), Map.of("id", "ru4", "text", "Commit minimal DOM mutations and run useEffect")),
+                            List.of("ru1", "ru2", "ru3", "ru4"), "medium"));
+                }
+                case "devops_engineer" -> {
+                    bank.add(dynamicOrdering("Canary Rollout", "Order the safe progressive deployment stages for a production release:",
+                            List.of(Map.of("id", "cn1", "text", "Build immutable image and pass CI tests"), Map.of("id", "cn2", "text", "Route 5% traffic to canary pods"), Map.of("id", "cn3", "text", "Verify p99 latency and error budget SLOs"), Map.of("id", "cn4", "text", "Promote to 100% traffic or auto-rollback")),
+                            List.of("cn1", "cn2", "cn3", "cn4"), "medium"));
+                    bank.add(dynamicOrdering("Incident Response", "Order the SRE steps during a live outage:",
+                            List.of(Map.of("id", "ir1", "text", "Detect alert and assess user blast radius"), Map.of("id", "ir2", "text", "Mitigate immediately (rollback/scale/reroute)"), Map.of("id", "ir3", "text", "Confirm recovery against SLIs and communicate status"), Map.of("id", "ir4", "text", "Run blameless postmortem with preventive actions")),
+                            List.of("ir1", "ir2", "ir3", "ir4"), "easy"));
+                }
+                default -> {
+                    bank.add(dynamicOrdering("Dynamic Programming Flow", "Arrange the sequential steps to solve an optimization problem using Dynamic Programming:",
+                            List.of(Map.of("id", "step1", "text", "Characterize optimal substructure and subproblem boundaries"), Map.of("id", "step2", "text", "Define state recurrence relation and transitions"), Map.of("id", "step3", "text", "Establish base cases and memoization/DP table"), Map.of("id", "step4", "text", "Compute values iteratively or with memoization")),
+                            List.of("step1", "step2", "step3", "step4"), "medium"));
+                    bank.add(dynamicOrdering("Binary Search Invariant", "Arrange the order of operations when executing a monotonic binary search:",
+                            List.of(Map.of("id", "b1", "text", "Verify the domain satisfies monotonic order"), Map.of("id", "b2", "text", "Initialize low = 0 and high = N - 1"), Map.of("id", "b3", "text", "Compute mid = low + (high - low) / 2"), Map.of("id", "b4", "text", "Shrink interval strictly using predicate")),
+                            List.of("b1", "b2", "b3", "b4"), "easy"));
+                    bank.add(dynamicOrdering("SQL Query Execution", "Arrange the physical execution sequence of clauses in an SQL relational engine:",
+                            List.of(Map.of("id", "s1", "text", "FROM / JOIN clauses identify source tables"), Map.of("id", "s2", "text", "WHERE filters individual candidate rows"), Map.of("id", "s3", "text", "GROUP BY / HAVING aggregates rows and filters groups"), Map.of("id", "s4", "text", "SELECT, ORDER BY, and LIMIT finalize output")),
+                            List.of("s1", "s2", "s3", "s4"), "medium"));
+                }
+            }
+            Collections.shuffle(bank, rng);
+            int limit = Math.min(3, bank.size());
+            List<Map<String, Object>> selected = new ArrayList<>();
+            for (int i = 0; i < limit; i++) {
+                Map<String, Object> q = new LinkedHashMap<>(bank.get(i));
+                q.put("id", "q" + (i + 1));
+                q.put("targetRole", targetRole);
+                selected.add(q);
+            }
+            return selected;
         }
 
         if ("coding".equals(normalizedType)) {
-            questions.add(Map.of(
-                    "id", "q1",
-                    "type", "coding",
-                    "topic", "Arrays & Hash Table",
-                    "prompt", "Two Sum: Given an array of integers nums and an integer target, return indices of the two numbers such that they add up to target.",
-                    "referenceLabel", "LeetCode #1",
-                    "referenceUrl", "https://leetcode.com/problems/two-sum/",
-                    "taskTitle", "Two Sum",
-                    "averageTimeMinutes", 15,
-                    "difficulty", "easy"
-            ));
-
-            questions.add(Map.of(
-                    "id", "q2",
-                    "type", "coding",
-                    "topic", "Database SQL & Filtering",
-                    "prompt", "Combine Two Tables: Report the first name, last name, city, and state of each person in the Person table using a LEFT JOIN with Address.",
-                    "referenceLabel", "LeetCode #175",
-                    "referenceUrl", "https://leetcode.com/problems/combine-two-tables/",
-                    "taskTitle", "Combine Two Tables",
-                    "averageTimeMinutes", 15,
-                    "difficulty", "easy"
-            ));
-
-            return questions;
+            switch (roleKey) {
+                case "data_analyst" -> {
+                    bank.add(dynamicCoding("SQL Joins & Reporting", "Combine Two Tables", 175, "combine-two-tables", "easy",
+                            "Report firstName, lastName, city, and state for every Person using LEFT JOIN so missing addresses return NULL."));
+                    bank.add(dynamicCoding("SQL Subqueries & NULL Safety", "Second Highest Salary", 176, "second-highest-salary", "medium",
+                            "Return the second highest distinct salary from Employee, or NULL if no second distinct salary exists."));
+                    bank.add(dynamicCoding("SQL Aggregation", "Duplicate Emails", 182, "duplicate-emails", "easy",
+                            "Report all duplicate email addresses using GROUP BY and HAVING COUNT(*) > 1."));
+                }
+                case "data_engineer" -> {
+                    bank.add(dynamicCoding("SQL Subqueries & NULL Safety", "Second Highest Salary", 176, "second-highest-salary", "medium",
+                            "Find the second highest distinct salary safely handling duplicate ties and NULL fallback."));
+                    bank.add(dynamicCoding("SQL Conditional Aggregation", "Monthly Transactions I", 1193, "monthly-transactions-i", "medium",
+                            "Aggregate monthly transaction counts, approved counts, and sums per country cleanly."));
+                    bank.add(dynamicCoding("Intervals & Windows", "Merge Intervals", 56, "merge-intervals", "medium",
+                            "Merge overlapping batch-window intervals in O(N log N) time."));
+                }
+                case "ai_engineer" -> {
+                    bank.add(dynamicCoding("Matrix & Binary Search", "Search a 2D Matrix", 74, "search-a-2d-matrix", "medium",
+                            "Search for a target in a sorted m x n feature matrix in O(log(m * n)) time."));
+                    bank.add(dynamicCoding("In-Place Matrix Transform", "Rotate Image", 48, "rotate-image", "medium",
+                            "Rotate an n x n image matrix 90 degrees clockwise in-place with O(1) extra space."));
+                    bank.add(dynamicCoding("Optimization & Subarrays", "Maximum Subarray", 53, "maximum-subarray", "medium",
+                            "Find the contiguous subarray with the maximum sum using Kadane's O(N) algorithm."));
+                }
+                case "frontend_engineer" -> {
+                    bank.add(dynamicCoding("Stack & Parsing", "Valid Parentheses", 20, "valid-parentheses", "easy",
+                            "Verify nested brackets '()[]{}' are balanced in O(N) time and space."));
+                    bank.add(dynamicCoding("Sliding Window", "Longest Substring Without Repeating Characters", 3, "longest-substring-without-repeating-characters", "medium",
+                            "Compute the length of the longest substring with unique characters in O(N) time."));
+                    bank.add(dynamicCoding("Strings & Two Pointers", "String Compression", 443, "string-compression", "medium",
+                            "Compress consecutive duplicate characters in-place using O(1) auxiliary space."));
+                }
+                case "backend_engineer", "full_stack" -> {
+                    bank.add(dynamicCoding("System Design Data Structures", "LRU Cache", 146, "lru-cache", "medium",
+                            "Design an LRU Cache supporting O(1) get and put using a hash map and doubly linked list."));
+                    bank.add(dynamicCoding("Intervals & Scheduling", "Merge Intervals", 56, "merge-intervals", "medium",
+                            "Merge overlapping time intervals cleanly in O(N log N) time."));
+                    bank.add(dynamicCoding("Hashing & Lookup", "Two Sum", 1, "two-sum", "easy",
+                            "Return indices of two numbers adding up to target in O(N) time."));
+                }
+                case "devops_engineer" -> {
+                    bank.add(dynamicCoding("Log Windows & Intervals", "Merge Intervals", 56, "merge-intervals", "medium",
+                            "Merge overlapping deployment/outage windows in O(N log N) time."));
+                    bank.add(dynamicCoding("Graph Dependencies", "Number of Islands", 200, "number-of-islands", "medium",
+                            "Count connected service clusters in a 2D topology grid using BFS/DFS."));
+                    bank.add(dynamicCoding("Config Validation", "Valid Parentheses", 20, "valid-parentheses", "easy",
+                            "Validate balanced delimiters in config expressions strictly in O(N) time."));
+                }
+                default -> {
+                    bank.add(dynamicCoding("Arrays & Hash Table", "Two Sum", 1, "two-sum", "easy",
+                            "Return indices of two numbers summing to target in O(N) time."));
+                    bank.add(dynamicCoding("Binary Search", "Binary Search", 704, "binary-search", "easy",
+                            "Find target index in a sorted array in O(log N) time."));
+                    bank.add(dynamicCoding("Linked Lists", "Reverse Linked List", 206, "reverse-linked-list", "easy",
+                            "Reverse a singly linked list iteratively in O(N) time and O(1) space."));
+                    bank.add(dynamicCoding("SQL Joins", "Combine Two Tables", 175, "combine-two-tables", "easy",
+                            "Combine Person and Address tables via LEFT JOIN preserving NULL addresses."));
+                }
+            }
+            Collections.shuffle(bank, rng);
+            int limit = Math.min(2, bank.size());
+            List<Map<String, Object>> selected = new ArrayList<>();
+            for (int i = 0; i < limit; i++) {
+                Map<String, Object> q = new LinkedHashMap<>(bank.get(i));
+                q.put("id", "q" + (i + 1));
+                q.put("targetRole", targetRole);
+                selected.add(q);
+            }
+            return selected;
         }
 
         if ("fill_blank".equals(normalizedType)) {
-            questions.add(Map.of(
-                    "id", "q1",
-                    "type", "fill_blank",
-                    "topic", "Binary Search",
-                    "prompt", "In a binary search on a sorted array of size N, the maximum number of comparisons in the worst case is proportional to _____.",
-                    "placeholder", "e.g. O(log N)",
-                    "correctAnswer", "O(log N)",
-                    "averageTimeMinutes", 2,
-                    "difficulty", "easy"
-            ));
-
-            questions.add(Map.of(
-                    "id", "q2",
-                    "type", "fill_blank",
-                    "topic", "Hash Tables",
-                    "prompt", "The average time complexity for key lookup and insertion in a well-distributed hash map is _____.",
-                    "placeholder", "e.g. O(1)",
-                    "correctAnswer", "O(1)",
-                    "averageTimeMinutes", 2,
-                    "difficulty", "easy"
-            ));
-
-            questions.add(Map.of(
-                    "id", "q3",
-                    "type", "fill_blank",
-                    "topic", "Graph Traversal",
-                    "prompt", "The graph traversal algorithm that finds the shortest path in an unweighted graph using a Queue is _____.",
-                    "placeholder", "e.g. BFS or Breadth-First Search",
-                    "correctAnswer", "BFS",
-                    "acceptedAnswers", List.of("BFS", "Breadth-First Search", "Breadth First Search"),
-                    "averageTimeMinutes", 2,
-                    "difficulty", "easy"
-            ));
-
-            questions.add(Map.of(
-                    "id", "q4",
-                    "type", "fill_blank",
-                    "topic", "SQL & Database",
-                    "prompt", "In SQL relational databases, the clause used to filter rows AFTER aggregation by GROUP BY is _____.",
-                    "placeholder", "e.g. HAVING",
-                    "correctAnswer", "HAVING",
-                    "averageTimeMinutes", 2,
-                    "difficulty", "easy"
-            ));
-
-            return questions;
+            switch (roleKey) {
+                case "data_analyst" -> {
+                    bank.add(dynamicFillBlank("SQL Aggregation", "The SQL clause that filters grouped aggregates AFTER GROUP BY executes is _____.", "e.g. HAVING", "HAVING", List.of("HAVING"), "easy"));
+                    bank.add(dynamicFillBlank("SQL Window Functions", "The window function that assigns consecutive ranks without gaps after ties is _____.", "e.g. DENSE_RANK", "DENSE_RANK", List.of("DENSE_RANK", "DENSE_RANK()"), "medium"));
+                    bank.add(dynamicFillBlank("Statistics", "For heavily skewed salary data with extreme outliers, the most robust central tendency measure is the _____.", "e.g. Median", "Median", List.of("Median", "50th percentile"), "easy"));
+                    bank.add(dynamicFillBlank("SQL Joins", "To keep every row from the left table even when no matching row exists on the right, use a _____.", "e.g. LEFT JOIN", "LEFT JOIN", List.of("LEFT JOIN", "LEFT OUTER JOIN"), "easy"));
+                    bank.add(dynamicFillBlank("Experimentation", "A p-value below the chosen significance threshold alpha (e.g. 0.05) leads us to reject the _____ hypothesis.", "e.g. null", "null", List.of("null", "H0", "null hypothesis"), "medium"));
+                }
+                case "ai_engineer" -> {
+                    bank.add(dynamicFillBlank("Transformers", "Standard self-attention scales with sequence length N as _____ in both time and memory.", "e.g. O(N^2)", "O(N^2)", List.of("O(N^2)", "O(n2)", "quadratic"), "medium"));
+                    bank.add(dynamicFillBlank("Regularization", "The regularization penalty that drives irrelevant feature weights exactly to zero is _____.", "e.g. L1", "L1", List.of("L1", "Lasso", "L1 regularization"), "medium"));
+                    bank.add(dynamicFillBlank("Evaluation", "On a 99:1 imbalanced fraud dataset, prefer Precision-Recall AUC or _____ over raw accuracy.", "e.g. F1", "F1", List.of("F1", "F1 score", "Recall"), "easy"));
+                    bank.add(dynamicFillBlank("Optimization", "Updating model parameters in the opposite direction of the loss gradient is called _____.", "e.g. gradient descent", "gradient descent", List.of("gradient descent", "SGD"), "easy"));
+                    bank.add(dynamicFillBlank("RAG", "To verify whether a RAG failure occurred during document lookup rather than text generation, evaluate _____ at K.", "e.g. Recall", "Recall", List.of("Recall", "Recall@K", "MRR"), "medium"));
+                }
+                case "backend_engineer", "full_stack" -> {
+                    bank.add(dynamicFillBlank("HTTP Semantics", "The HTTP status code returned when a caller is authenticated but lacks permission is _____.", "e.g. 403", "403", List.of("403", "403 Forbidden", "Forbidden"), "easy"));
+                    bank.add(dynamicFillBlank("Database Indexing", "PostgreSQL's default index data structure suited for equality and range scans is a _____.", "e.g. B-Tree", "B-Tree", List.of("B-Tree", "B+Tree", "BTree", "B-tree"), "easy"));
+                    bank.add(dynamicFillBlank("APIs & Reliability", "To ensure client payment retries never charge twice, endpoints enforce an _____ key.", "e.g. idempotency", "idempotency", List.of("idempotency", "idempotent"), "medium"));
+                    bank.add(dynamicFillBlank("ACID Properties", "In ACID, _____ guarantees committed data survives crashes and power failures.", "e.g. Durability", "Durability", List.of("Durability"), "easy"));
+                    bank.add(dynamicFillBlank("Caching", "When a hot cache key expires and concurrent requests hammer the DB, it is called a cache _____.", "e.g. stampede", "stampede", List.of("stampede", "thundering herd"), "medium"));
+                }
+                case "frontend_engineer" -> {
+                    bank.add(dynamicFillBlank("Event Loop", "Promise `.then()` callbacks execute in the _____ queue before the next setTimeout macrotask.", "e.g. microtask", "microtask", List.of("microtask", "microtasks"), "medium"));
+                    bank.add(dynamicFillBlank("Core Web Vitals", "The Core Web Vital measuring visual stability (unexpected layout shifts) is _____.", "e.g. CLS", "CLS", List.of("CLS", "Cumulative Layout Shift"), "easy"));
+                    bank.add(dynamicFillBlank("Core Web Vitals", "The Core Web Vital measuring responsiveness to user interactions is _____.", "e.g. INP", "INP", List.of("INP", "Interaction to Next Paint"), "medium"));
+                    bank.add(dynamicFillBlank("CSS Performance", "Animating `opacity` and _____ runs on the GPU compositor without triggering layout reflow.", "e.g. transform", "transform", List.of("transform"), "easy"));
+                    bank.add(dynamicFillBlank("React", "Never use array _____ as a React `key` on lists that can be reordered or filtered.", "e.g. index", "index", List.of("index", "indices"), "easy"));
+                }
+                default -> {
+                    bank.add(dynamicFillBlank("Binary Search", "In a binary search on a sorted array of size N, worst-case comparisons grow as _____.", "e.g. O(log N)", "O(log N)", List.of("O(log N)", "O(log n)", "log N"), "easy"));
+                    bank.add(dynamicFillBlank("Hash Tables", "Average-case lookup and insertion time in a well-distributed hash map is _____.", "e.g. O(1)", "O(1)", List.of("O(1)", "constant"), "easy"));
+                    bank.add(dynamicFillBlank("Graph Traversal", "The graph traversal algorithm that finds the shortest path in an unweighted graph using a Queue is _____.", "e.g. BFS or Breadth-First Search", "BFS", List.of("BFS", "Breadth-First Search", "Breadth First Search"), "easy"));
+                    bank.add(dynamicFillBlank("SQL & Database", "In SQL relational databases, the clause used to filter rows AFTER aggregation by GROUP BY is _____.", "e.g. HAVING", "HAVING", List.of("HAVING"), "easy"));
+                    bank.add(dynamicFillBlank("Dynamic Programming", "A problem requires optimal substructure and overlapping _____ to benefit from DP.", "e.g. subproblems", "subproblems", List.of("subproblems", "sub-problems"), "easy"));
+                }
+            }
+            Collections.shuffle(bank, rng);
+            int limit = Math.min(4, bank.size());
+            List<Map<String, Object>> selected = new ArrayList<>();
+            for (int i = 0; i < limit; i++) {
+                Map<String, Object> q = new LinkedHashMap<>(bank.get(i));
+                q.put("id", "q" + (i + 1));
+                q.put("targetRole", targetRole);
+                selected.add(q);
+            }
+            return selected;
         }
 
-        // Default: MCQ sprint
-        questions.add(Map.of(
-                "id", "q1",
-                "type", "mcq",
-                "topic", "Arrays & Two Pointers",
-                "prompt", "What is the optimal auxiliary space complexity of finding the two sum indices in a sorted array using two pointers?",
-                "question", "What is the optimal auxiliary space complexity of finding the two sum indices in a sorted array using two pointers?",
-                "options", List.of(
-                        "A. O(N) space using a hash table",
-                        "B. O(1) auxiliary space using two converging pointers",
-                        "C. O(N log N) space with recursion stack",
-                        "D. O(N^2) space with a distance matrix"
-                ),
-                "choices", List.of(
-                        Map.of("id", "a", "label", "A", "text", "O(N) space using a hash table"),
-                        Map.of("id", "b", "label", "B", "text", "O(1) auxiliary space using two converging pointers"),
-                        Map.of("id", "c", "label", "C", "text", "O(N log N) space with recursion stack"),
-                        Map.of("id", "d", "label", "D", "text", "O(N^2) space with a distance matrix")
-                ),
-                "correctAnswer", "b",
-                "averageTimeMinutes", 2,
-                "difficulty", "easy"
-        ));
+        // Default: Role-tailored randomized MCQ Sprint (banks of 5-6 -> pick 4 + shuffle choices)
+        switch (roleKey) {
+            case "data_analyst" -> {
+                bank.add(dynamicMcq("SQL Filtering", "Which SQL clause filters grouped rows AFTER GROUP BY runs?", List.of("A. WHERE", "B. HAVING", "C. ORDER BY", "D. DISTINCT"), "b", "easy", 2));
+                bank.add(dynamicMcq("SQL Window Functions", "When two rows tie for 1st place, what rank does DENSE_RANK() give the next lower value?", List.of("A. 1", "B. 2", "C. 3", "D. NULL"), "b", "medium", 2));
+                bank.add(dynamicMcq("Statistics", "Which metric resists distortion from extreme outliers in right-skewed income data?", List.of("A. Mean", "B. Median", "C. Variance", "D. Range"), "b", "easy", 2));
+                bank.add(dynamicMcq("Experimentation", "What causes a Sample Ratio Mismatch (SRM) warning in an A/B test?", List.of("A. Observed traffic split deviates significantly from intended randomization ratio", "B. Control outperforms treatment", "C. Dashboard loads slowly", "D. p-value is below 0.05"), "a", "medium", 2));
+                bank.add(dynamicMcq("SQL Joins", "Putting a right-table filter inside the WHERE clause after a LEFT JOIN typically:", List.of("A. Preserves unmatched NULL rows", "B. Turns the LEFT JOIN effectively into an INNER JOIN by filtering out NULLs", "C. Doubles all row counts", "D. Raises a syntax error"), "b", "medium", 2));
+                bank.add(dynamicMcq("BI & Metrics", "Which KPI best captures long-term product value rather than vanity signups?", List.of("A. Total cumulative pageviews", "B. Day-30 cohort retention", "C. Registered email count", "D. Button hover count"), "b", "easy", 2));
+            }
+            case "data_engineer" -> {
+                bank.add(dynamicMcq("Dimensional Modeling", "In a Star Schema, what belongs in a Fact table?", List.of("A. Descriptive user bios", "B. Quantitative measurements and foreign keys to dimensions", "C. Only static lookup enums", "D. Application CSS"), "b", "medium", 2));
+                bank.add(dynamicMcq("ETL Reliability", "Why make scheduled batch pipelines idempotent?", List.of("A. So retrying a failed partition produces the exact same target state without duplicates", "B. To remove primary keys", "C. To skip schema checks", "D. To run slower"), "a", "easy", 2));
+                bank.add(dynamicMcq("Storage Formats", "Why is Apache Parquet faster than CSV for analytical column aggregations?", List.of("A. Columnar pruning skips unread columns and compresses homogeneous data", "B. Parquet ignores WHERE filters", "C. CSV lacks strings", "D. Parquet runs without CPU"), "a", "medium", 2));
+                bank.add(dynamicMcq("Distributed Skew", "What mitigates a hot-key join skew in Apache Spark?", List.of("A. Key salting or broadcast join for small dimensions", "B. Disabling logging", "C. Decreasing partitions to 1", "D. Switching to CSV"), "a", "hard", 3));
+                bank.add(dynamicMcq("SCD Type 2", "How does SCD Type 2 keep historical dimension changes?", List.of("A. Overwrites row in place", "B. Inserts a new versioned row with effective start/end dates", "C. Deletes older partitions", "D. Stores changes only in Slack"), "b", "medium", 2));
+            }
+            case "ai_engineer" -> {
+                bank.add(dynamicMcq("Evaluation Metrics", "On a 1% fraud dataset, why is raw accuracy misleading?", List.of("A. Predicting all non-fraud gives 99% accuracy with 0% recall", "B. Accuracy cannot exceed 50%", "C. Fraud datasets have no labels", "D. Softmax removes precision"), "a", "easy", 2));
+                bank.add(dynamicMcq("Regularization", "Why does L1 regularization encourage sparse model weights?", List.of("A. Its diamond constraint touches axes at corners, zeroing coefficients", "B. It doubles every gradient", "C. It adds dropout automatically", "D. It forces batch size = 1"), "a", "medium", 2));
+                bank.add(dynamicMcq("Transformers", "What is the complexity of standard self-attention with sequence length N?", List.of("A. O(N)", "B. O(N log N)", "C. O(N^2)", "D. O(1)"), "c", "medium", 2));
+                bank.add(dynamicMcq("RAG Systems", "How do you isolate whether a RAG hallucination is a retrieval problem?", List.of("A. Measure Recall@K / MRR on retrieved chunks separately from generation faithfulness", "B. Increase temperature to 1.8", "C. Remove citations", "D. Shrink prompt tokens to 20"), "a", "medium", 2));
+                bank.add(dynamicMcq("Data Leakage", "Which practice prevents preprocessing data leakage?", List.of("A. Fit scalers on train+test together", "B. Split data first and fit scalers/imputers only on the training fold", "C. Shuffle target labels", "D. Train longer"), "b", "easy", 2));
+            }
+            case "devops_engineer" -> {
+                bank.add(dynamicMcq("Kubernetes", "Failing a readiness probe causes Kubernetes to:", List.of("A. Immediately delete the cluster", "B. Remove the pod from Service endpoints without restarting it", "C. Roll back Terraform state", "D. Change DNS TTL to 0"), "b", "medium", 2));
+                bank.add(dynamicMcq("Docker Caching", "Why copy package manifests and install dependencies before copying source code in a Dockerfile?", List.of("A. Cached dependency layers survive code edits, speeding up builds", "B. Docker forbids copying source first", "C. It shrinks RAM to zero", "D. It disables TLS"), "a", "easy", 2));
+                bank.add(dynamicMcq("SRE Metrics", "Which describes an SLI vs an SLO?", List.of("A. SLI is the measured signal; SLO is the target threshold over a window", "B. SLO is hardware; SLI is DNS", "C. They are identical legal contracts", "D. SLI only tracks billing"), "a", "easy", 2));
+                bank.add(dynamicMcq("Terraform", "Why enable remote state locking?", List.of("A. Prevents concurrent applies from corrupting shared infra state", "B. Compresses Docker images", "C. Speeds up React", "D. Hides logs"), "a", "medium", 2));
+                bank.add(dynamicMcq("Rollouts", "Which deployment shifts 5% of live traffic to verify errors before full release?", List.of("A. Recreate", "B. Canary", "C. Cold restore", "D. Single-pod swap"), "b", "easy", 2));
+            }
+            case "security_engineer" -> {
+                bank.add(dynamicMcq("SQL Injection", "Which defense eliminates SQL injection at the query boundary?", List.of("A. Parameterized queries / prepared statements", "B. Blocking uppercase SELECT", "C. Base64 encoding", "D. Client-only validation"), "a", "easy", 2));
+                bank.add(dynamicMcq("OAuth 2.1", "What attack does PKCE S256 directly prevent?", List.of("A. Authorization code interception", "B. Memory leaks", "C. CSS layout shifts", "D. DNS caching"), "a", "medium", 2));
+                bank.add(dynamicMcq("CSRF", "Does CORS alone stop cross-origin HTML form POST CSRF attacks?", List.of("A. Yes always", "B. No — simple form POSTs bypass preflight; use anti-CSRF tokens and SameSite cookies", "C. Only on HTTP/1", "D. Only on GET"), "b", "medium", 2));
+                bank.add(dynamicMcq("Password Hashing", "Why use bcrypt/Argon2 instead of plain SHA-256 for passwords?", List.of("A. Memory-hard salted KDFs resist high-speed GPU brute force", "B. bcrypt allows decrypting passwords", "C. SHA-256 cannot hash ASCII", "D. Argon2 disables HTTPS"), "a", "easy", 2));
+                bank.add(dynamicMcq("Access Control", "A logged-in user reading another user's record by changing an ID in the URL is:", List.of("A. IDOR / Broken Object Level Authorization", "B. Clickjacking", "C. DNS rebinding", "D. Buffer overread"), "a", "medium", 2));
+            }
+            case "frontend_engineer" -> {
+                bank.add(dynamicMcq("Event Loop", "In JavaScript, which runs FIRST after the synchronous call stack empties?", List.of("A. setTimeout(..., 0)", "B. Promise microtask queue", "C. requestAnimationFrame next week", "D. Garbage collector"), "b", "medium", 2));
+                bank.add(dynamicMcq("React Keys", "Why avoid array index as a React key in reorderable lists?", List.of("A. Indices shift on reorder, causing mismatched component state and DOM nodes", "B. React throws a build error", "C. Numbers fail TypeScript", "D. CSS ignores index keys"), "a", "easy", 2));
+                bank.add(dynamicMcq("Performance", "Which properties animate on the compositor without triggering layout/paint?", List.of("A. width and top", "B. transform and opacity", "C. margin and height", "D. border-width and padding"), "b", "easy", 2));
+                bank.add(dynamicMcq("Web Vitals", "Which Core Web Vital measures loading performance of the largest visible element?", List.of("A. CLS", "B. LCP", "C. INP", "D. TTFB"), "b", "easy", 2));
+                bank.add(dynamicMcq("Accessibility", "Why prefer native `<button>` over `<div onClick>`?", List.of("A. Built-in keyboard activation, focus, and screen-reader button role", "B. Divs cannot render text", "C. Buttons disable CSS", "D. Faster DNS"), "a", "easy", 2));
+            }
+            case "backend_engineer", "full_stack" -> {
+                bank.add(dynamicMcq("Database Indexes", "A composite B-Tree index on (user_id, created_at) best accelerates:", List.of("A. WHERE created_at > ?", "B. WHERE user_id = ? ORDER BY created_at DESC", "C. Full-text LIKE '%abc%'", "D. Unfiltered COUNT(*)"), "b", "medium", 2));
+                bank.add(dynamicMcq("HTTP Status", "When a valid JWT user hits an admin-only endpoint, return:", List.of("A. 401 Unauthorized", "B. 403 Forbidden", "C. 302 Found", "D. 500 Internal Error"), "b", "easy", 2));
+                bank.add(dynamicMcq("Caching", "Which technique prevents cache stampede when a hot key expires?", List.of("A. Mutex/single-flight refill and jittered TTLs", "B. Removing TTL entirely", "C. Returning HTTP 500", "D. Dropping the database index"), "a", "medium", 2));
+                bank.add(dynamicMcq("Transactions", "In PostgreSQL MVCC, what does Isolation guarantee?", List.of("A. Concurrent transactions avoid interfering inconsistently with one another", "B. Disk drives never fail", "C. Queries never use RAM", "D. Passwords are encrypted"), "a", "easy", 2));
+                bank.add(dynamicMcq("Idempotency", "How do idempotency keys protect payment POST requests?", List.of("A. Server stores the key and returns the original outcome on retry without double-charging", "B. Client generates a fresh random key per retry", "C. Keys bypass TLS", "D. Server ignores request body"), "a", "medium", 2));
+            }
+            default -> {
+                bank.add(dynamicMcq("Two Pointers", "Optimal auxiliary space to find a target pair in a sorted array using two pointers is:", List.of("A. O(N)", "B. O(1)", "C. O(N log N)", "D. O(N^2)"), "b", "easy", 2));
+                bank.add(dynamicMcq("Dynamic Programming", "Which two properties make a problem suited for Dynamic Programming?", List.of("A. Overlapping subproblems and optimal substructure", "B. Strict greedy choice only", "C. Independent divide-and-conquer subproblems", "D. Random transitions"), "a", "medium", 2));
+                bank.add(dynamicMcq("Trees & Queues", "Which traversal processes a binary tree level by level using a Queue?", List.of("A. Preorder (DFS)", "B. Inorder (DFS)", "C. Level-order (BFS)", "D. Postorder (DFS)"), "c", "easy", 2));
+                bank.add(dynamicMcq("Databases ACID", "In ACID transactions, what does 'Isolation' guarantee?", List.of("A. Concurrent transactions execute without interfering with each other", "B. Committed data survives crashes", "C. All-or-nothing execution", "D. Valid schema constraints"), "a", "medium", 2));
+                bank.add(dynamicMcq("Binary Search", "Why write `mid = low + (high - low) / 2` instead of `(low + high) / 2`?", List.of("A. Prevents signed integer overflow on large indices", "B. Cuts runtime to O(1)", "C. Works on unsorted arrays", "D. Removes loop condition"), "a", "easy", 2));
+                bank.add(dynamicMcq("Deadlocks", "Which is NOT one of Coffman's four necessary deadlock conditions?", List.of("A. Mutual Exclusion", "B. Hold and Wait", "C. Preemption allowed", "D. Circular Wait"), "c", "easy", 2));
+            }
+        }
 
-        questions.add(Map.of(
-                "id", "q2",
-                "type", "mcq",
-                "topic", "Dynamic Programming",
-                "prompt", "Which core properties must a problem satisfy to be solvable with Dynamic Programming?",
-                "question", "Which core properties must a problem satisfy to be solvable with Dynamic Programming?",
-                "options", List.of(
-                        "A. Overlapping subproblems and optimal substructure",
-                        "B. Greedy choice property with strictly local decisions",
-                        "C. Independent subproblems with divide and conquer",
-                        "D. Non-deterministic state transitions"
-                ),
-                "choices", List.of(
-                        Map.of("id", "a", "label", "A", "text", "Overlapping subproblems and optimal substructure"),
-                        Map.of("id", "b", "label", "B", "text", "Greedy choice property with strictly local decisions"),
-                        Map.of("id", "c", "label", "C", "text", "Independent subproblems with divide and conquer"),
-                        Map.of("id", "d", "label", "D", "text", "Non-deterministic state transitions")
-                ),
-                "correctAnswer", "a",
-                "averageTimeMinutes", 2,
-                "difficulty", "medium"
-        ));
-
-        questions.add(Map.of(
-                "id", "q3",
-                "type", "mcq",
-                "topic", "Binary Trees & Traversal",
-                "prompt", "Which tree traversal processes nodes level by level using a Queue data structure?",
-                "question", "Which tree traversal processes nodes level by level using a Queue data structure?",
-                "options", List.of(
-                        "A. Preorder Traversal (DFS)",
-                        "B. Inorder Traversal (DFS)",
-                        "C. Level-order Traversal (BFS)",
-                        "D. Postorder Traversal (DFS)"
-                ),
-                "choices", List.of(
-                        Map.of("id", "a", "label", "A", "text", "Preorder Traversal (DFS)"),
-                        Map.of("id", "b", "label", "B", "text", "Inorder Traversal (DFS)"),
-                        Map.of("id", "c", "label", "C", "text", "Level-order Traversal (BFS)"),
-                        Map.of("id", "d", "label", "D", "text", "Postorder Traversal (DFS)")
-                ),
-                "correctAnswer", "c",
-                "averageTimeMinutes", 2,
-                "difficulty", "easy"
-        ));
-
-        questions.add(Map.of(
-                "id", "q4",
-                "type", "mcq",
-                "topic", "Database SQL & ACID",
-                "prompt", "In ACID properties of a database transaction, what does 'Isolation' guarantee?",
-                "question", "In ACID properties of a database transaction, what does 'Isolation' guarantee?",
-                "options", List.of(
-                        "A. Transactions execute concurrently without interfering with each other",
-                        "B. Committed data is preserved across power outages and crashes",
-                        "C. Either all changes of a transaction take effect, or none do",
-                        "D. The database transitions from one valid state to another"
-                ),
-                "choices", List.of(
-                        Map.of("id", "a", "label", "A", "text", "Transactions execute concurrently without interfering with each other"),
-                        Map.of("id", "b", "label", "B", "text", "Committed data is preserved across power outages and crashes"),
-                        Map.of("id", "c", "label", "C", "text", "Either all changes of a transaction take effect, or none do"),
-                        Map.of("id", "d", "label", "D", "text", "The database transitions from one valid state to another")
-                ),
-                "correctAnswer", "a",
-                "averageTimeMinutes", 2,
-                "difficulty", "medium"
-        ));
-
-        return questions;
+        Collections.shuffle(bank, rng);
+        int limit = Math.min(4, bank.size());
+        List<Map<String, Object>> selected = new ArrayList<>();
+        for (int i = 0; i < limit; i++) {
+            Map<String, Object> q = new LinkedHashMap<>(bank.get(i));
+            q.put("id", "q" + (i + 1));
+            q.put("targetRole", targetRole);
+            shuffleMcqChoices(q, rng);
+            selected.add(q);
+        }
+        return selected;
     }
 
     public Map<String, Object> deleteAssessment(User user, UUID assessmentId) {

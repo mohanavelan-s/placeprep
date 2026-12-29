@@ -200,4 +200,47 @@ public class AuditFixesVerificationTest {
         assertTrue(cleaned.contains("10^4"));
         assertTrue(cleaned.contains("• Keep O(n)"));
     }
+
+    @Test
+    @DisplayName("Dynamic assessments tailor MCQ, fill_blank, ordering, and coding per role with safe choice shuffling")
+    @SuppressWarnings("unchecked")
+    void testDynamicAssessmentsTailoredAcrossAllTypes() {
+        List<Map<String, Object>> daMcq = assessmentService.buildQuestionsForType("mcq", List.of(), Map.of(), "Data Analyst", 101L);
+        List<Map<String, Object>> aiMcq = assessmentService.buildQuestionsForType("mcq", List.of(), Map.of(), "AI Engineer", 101L);
+        List<Map<String, Object>> feMcq = assessmentService.buildQuestionsForType("mcq", List.of(), Map.of(), "Frontend Engineer", 101L);
+
+        assertEquals(4, daMcq.size());
+        assertEquals(4, aiMcq.size());
+        assertEquals(4, feMcq.size());
+        assertNotEquals(daMcq.get(0).get("prompt"), aiMcq.get(0).get("prompt"));
+        assertNotEquals(aiMcq.get(0).get("prompt"), feMcq.get(0).get("prompt"));
+
+        // Different seeds randomize question order / selection
+        List<Map<String, Object>> daMcqSeed2 = assessmentService.buildQuestionsForType("mcq", List.of(), Map.of(), "Data Analyst", 99999L);
+        List<String> prompts1 = daMcq.stream().map(q -> String.valueOf(q.get("prompt"))).toList();
+        List<String> prompts2 = daMcqSeed2.stream().map(q -> String.valueOf(q.get("prompt"))).toList();
+        assertNotEquals(prompts1, prompts2, "Different seeds should randomize selected/ordered questions");
+
+        // All 3 other assessment types also tailor to target role
+        List<Map<String, Object>> daFill = assessmentService.buildQuestionsForType("fill_blank", List.of(), Map.of(), "Data Analyst", 7L);
+        List<Map<String, Object>> aiOrd = assessmentService.buildQuestionsForType("ordering", List.of(), Map.of(), "AI Engineer", 7L);
+        List<Map<String, Object>> daCode = assessmentService.buildQuestionsForType("coding", List.of(), Map.of(), "Data Analyst", 7L);
+        assertTrue(daFill.stream().anyMatch(q -> q.get("topic").toString().toLowerCase().contains("sql") || q.get("topic").toString().toLowerCase().contains("stat")));
+        assertTrue(aiOrd.stream().anyMatch(q -> q.get("topic").toString().toLowerCase().contains("ml") || q.get("topic").toString().toLowerCase().contains("rag") || q.get("topic").toString().toLowerCase().contains("transformer")));
+        assertTrue(daCode.stream().allMatch(q -> q.get("topic").toString().toLowerCase().contains("sql")));
+    }
+
+    @Test
+    @DisplayName("Roadmap weeks carry current startDate/endDate starting today (never past dates)")
+    @SuppressWarnings("unchecked")
+    void testRoadmapDatedFromToday() {
+        CompanyBlueprint generic = roleResearchService.getBlueprintOrDefault("standard_sde");
+        RoleResearchService.ResearchReport report = roleResearchService.conductResearch(Map.of("companyKey", "custom", "targetRole", "AI Engineer"));
+        Map<String, Object> plan = aiService.generateDeterministicCurriculum(generic, report, 90, 2, "AI Engineer");
+        List<Map<String, Object>> roadmap = (List<Map<String, Object>>) plan.get("roadmap");
+        String todayStr = java.time.LocalDate.now().toString();
+        assertEquals(todayStr, roadmap.get(0).get("startDate"), "Week 1 must start today, never in the past");
+        assertNotNull(roadmap.get(0).get("endDate"));
+        assertEquals("ai_engineer", roadmap.get(0).get("roleTrack"));
+    }
 }

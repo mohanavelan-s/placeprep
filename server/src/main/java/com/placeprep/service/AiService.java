@@ -2135,7 +2135,8 @@ public class AiService {
         List<String> roleRoadmapThemes = profile.roadmapThemes();
         List<List<String>> roleRoadmapFocus = profile.roadmapFocus();
 
-        // 1. Generate Roadmap (N = durationMonths * 4)
+        // 1. Generate dated Roadmap (N = durationMonths * 4) starting today (never past dates)
+        LocalDate roadmapStart = LocalDate.now();
         List<Map<String, Object>> roadmap = new ArrayList<>();
         for (int w = 1; w <= totalWeeks; w++) {
             int themeIdx = (w - 1) % roleRoadmapThemes.size();
@@ -2151,14 +2152,19 @@ public class AiService {
             int stageIndex = (w - 1) * stages.size() / totalWeeks;
             CompanyBlueprint.InterviewStage stage = stages.get(Math.min(stageIndex, stages.size() - 1));
 
+            LocalDate weekStart = roadmapStart.plusWeeks(w - 1);
+            LocalDate weekEnd = weekStart.plusDays(6);
             String weekTitle = "Week " + w + ": " + theme + " (" + stage.name() + ")";
-            String primaryGoal = "Master " + String.join(", ", focusTopics) + " for " + effectiveRole + " at " + companyDisplay + ".";
+            String primaryGoal = "Master " + String.join(", ", focusTopics) + " for " + effectiveRole + " at " + companyDisplay + " (" + weekStart + " to " + weekEnd + ").";
             String milestone = "Pass weekly timed " + profile.coreCategoryLabel() + " check with clear trade-off explanations.";
 
             Map<String, Object> weekMap = new LinkedHashMap<>();
             weekMap.put("week", w);
+            weekMap.put("startDate", weekStart.toString());
+            weekMap.put("endDate", weekEnd.toString());
             weekMap.put("title", weekTitle);
             weekMap.put("theme", weekTitle);
+            weekMap.put("roleTrack", profile.roleKey());
             weekMap.put("focusTopics", focusTopics);
             weekMap.put("topics", focusTopics);
             weekMap.put("estimatedHours", weeklyEstimatedHours);
@@ -2454,9 +2460,9 @@ public class AiService {
         boolean hasAiCreds = (!this.apiKey.isBlank() && !this.openRouterExhausted) || !this.geminiApiKey.isBlank();
         if (hasAiCreds) {
             try {
-                String systemPrompt = "You are Prep Architect, PlacePrep's technical curriculum engine. Return ONLY valid, raw JSON with NO markdown fences, no backticks, and no conversation. Tailor every week, topic, and daily task strictly to the student's target role, company track, known topics, target gaps, and exact daily study minutes. Never emit past dates.";
-                String userPrompt = "Build a high-signal, realistic preparation curriculum for a student targeting " + targetRole + " at " + companyLabel + " (" + seniority + ").\n"
-                        + "Today's date: " + LocalDate.now() + " (never schedule tasks in the past).\n"
+                String systemPrompt = "You are Prep Architect, PlacePrep's technical curriculum engine. Return ONLY valid, raw JSON with NO markdown fences, no backticks, and no conversation. Tailor every week, topic, and daily task strictly to the student's target role, company track, known topics, target gaps, and exact daily study minutes. Reflect current " + LocalDate.now().getYear() + " industry tooling and hiring standards. Never emit past dates.";
+                String userPrompt = "Build a high-signal, up-to-date (" + LocalDate.now().getYear() + ") preparation curriculum for a student targeting " + targetRole + " at " + companyLabel + " (" + seniority + ").\n"
+                        + "Today's date: " + LocalDate.now() + " (schedule Week 1 starting " + LocalDate.now() + "; never emit past dates).\n"
                         + "Parameters: " + timePerDay + " mins/day (" + Math.round(((5.0 * timePerDay) / 60.0) * 10.0) / 10.0 + " hrs/week across 5 study days), duration: " + durationMonths + " month(s) (" + totalWeeks + " weeks), language: " + preferredLanguage + ".\n"
                         + "Known strengths (deprioritize basics): " + String.join(", ", knownTopics) + ".\n"
                         + "Target skill gaps (prioritize heavily): " + String.join(", ", targetTopics) + ".\n"

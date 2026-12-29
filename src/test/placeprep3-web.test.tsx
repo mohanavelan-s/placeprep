@@ -8,6 +8,14 @@ import InterviewStudioPage from "@/pages/InterviewStudioPage";
 import ProgressPage from "@/pages/ProgressPage";
 import * as api from "@/lib/api";
 
+vi.mock("@/context/AuthContext", () => ({
+  useAuth: () => ({
+    user: { id: "u-1", name: "Test Student", targetRole: "Backend Engineer" },
+    isAuthenticated: true,
+    isLoading: false,
+  }),
+}));
+
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
   return {

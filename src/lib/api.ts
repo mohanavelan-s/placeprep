@@ -2813,6 +2813,7 @@ export async function generateAssessment(payload: {
   assessmentType: AssessmentGeneratorType;
   durationMinutes?: number;
   assessmentScope?: AssessmentScope;
+  targetRole?: string;
 }) {
   const result = await request<AssessmentGenerationResult>("/assessments/generate", {
     method: "POST",
@@ -3055,12 +3056,27 @@ export interface ProjectEvaluationItem {
   createdAt?: string | null;
 }
 
+export interface InterviewPresenceMetrics {
+  cameraActive: boolean;
+  sampleCount: number;
+  eyeContactPct: number;
+  postureStabilityPct: number;
+  gazeAwayCount: number;
+  headTiltWarnings: number;
+  nodCount: number;
+  dominantCue: string;
+}
+
 export interface InterviewTurnEvaluation {
   technicalCorrectness: number;
   explanationClarity: number;
   logicalStructure: number;
   communication: number;
   problemSolving: number;
+  presenceScore?: number | null;
+  eyeContactPct?: number | null;
+  postureStabilityPct?: number | null;
+  presenceFeedback?: string | null;
   score: number;
   feedback: string;
   gapSummary?: string | null;
@@ -3278,6 +3294,7 @@ export async function respondInterviewSession(
     wordCount?: number;
     pauseCount?: number;
     usedVoiceDictation?: boolean;
+    presenceMetrics?: InterviewPresenceMetrics | null;
   },
 ) {
   return request<{

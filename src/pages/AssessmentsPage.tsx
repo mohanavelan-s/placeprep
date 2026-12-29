@@ -37,6 +37,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { TARGET_ROLES } from "@/lib/topics";
 import { useQueryErrorLogger } from "@/hooks/use-query-error-logger";
 import {
   applyAssessmentPlanUpdate,
@@ -429,6 +437,7 @@ export default function AssessmentsPage() {
   const [selectedType, setSelectedType] = useState<AssessmentGeneratorType>("mcq");
   const [assessmentScope, setAssessmentScope] = useState<AssessmentScope>("daily");
   const [durationMinutes, setDurationMinutes] = useState("20");
+  const [selectedRole, setSelectedRole] = useState<string>("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [answerStats, setAnswerStats] = useState<Record<string, { answerChanges: number; firstAnsweredAt?: string; lastAnsweredAt?: string }>>({});
   const [approachHints, setApproachHints] = useState<Record<string, string>>({});
@@ -497,6 +506,7 @@ export default function AssessmentsPage() {
         assessmentType: selectedType,
         assessmentScope,
         durationMinutes: Math.min(90, Math.max(10, Number(durationMinutes || 20))),
+        targetRole: selectedRole || activePlan?.targetRole || undefined,
       }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["assessments", "overview"] });
@@ -801,6 +811,27 @@ export default function AssessmentsPage() {
                 </button>
               );
             })}
+          </div>
+
+          <div className="mt-6 rounded-[1.15rem] border border-border/80 bg-background/45 p-4">
+            <Label htmlFor="assessment-role" className="text-xs uppercase tracking-[0.16em] text-muted-foreground font-mono">
+              Target role (randomized per attempt)
+            </Label>
+            <Select
+              value={selectedRole || activePlan?.targetRole || "Backend Engineer"}
+              onValueChange={setSelectedRole}
+            >
+              <SelectTrigger id="assessment-role" aria-label="Assessment target role" className="mt-3 h-11 border-border/80 bg-background/70">
+                <SelectValue placeholder="Choose target role" />
+              </SelectTrigger>
+              <SelectContent>
+                {TARGET_ROLES.map((role) => (
+                  <SelectItem key={role} value={role}>
+                    {role}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="mt-6 rounded-[1.15rem] border border-border/80 bg-background/45 p-4">
