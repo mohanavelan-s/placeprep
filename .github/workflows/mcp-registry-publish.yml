@@ -1,0 +1,334 @@
+name: Publish to Official MCP Registry
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_version:
+        description: "Exact version in server.json to publish (prevents accidental mismatch)"
+        required: true
+        default: "1.0.0"
+        type: string
+      auth_method:
+        description: "Domain verification method configured for mvdev.in"
+        required: true
+        default: "http"
+        type: choice
+        options:
+          - http
+          - dns
+      dry_run:
+        description: "Validate manifest, endpoint, proof record, and key match without publishing"
+        required: true
+        default: true
+        type: boolean
+      skip_existing:
+        description: "Pass --skip-existing to accept an identical active version on rerun"
+        required: true
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: mcp-registry-publish
+  cancel-in-progress: false
+
+env:
+  MCP_PUBLISHER_VERSION: v1.8.41
+  MCP_REGISTRY_URL: https://registry.modelcontextprotocol.io
+  VERIFY_DOMAIN: mvdev.in
+  EXPECTED_NAMESPACE: in.mvdev/placeprep
+  EXPECTED_REMOTE_URL: https://placeprep-production-cc7278c1.up.railway.app/mcp
+  EXPECTED_BASE_URL: https://placeprep-production-cc7278c1.up.railway.app
+
+jobs:
+  publish:
+    name: Approve & publish in.mvdev/placeprep
+    runs-on: ubuntu-latest
+    # Configure this environment in GitHub Settings -> Environments with:
+    # 1. Required reviewers (enforces manual approval before job runs)
+    # 2. Deployment branches: Selected branches -> main only
+    # 3. Environment secret: MCP_PRIVATE_KEY (hex private key matching mvdev.in proof record)
+    environment: mcp-registry-publish
+    permissions:
+      contents: read
+    timeout-minutes: 10
+
+    steps:
+      - name: Verify workflow runs from main branch
+        env:
+          CURRENT_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$CURRENT_REF" != "refs/heads/main" ]; then
+            echo "::error::Registry publication is only permitted from refs/heads/main (got $CURRENT_REF)."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Verify server.json invariants and version lock
+        env:
+          INPUT_EXPECTED_VERSION: ${{ inputs.expected_version }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+
+          const rawBytes = readFileSync('server.json');
+          if (rawBytes.length >= 3 && rawBytes[0] === 0xef && rawBytes[1] === 0xbb && rawBytes[2] === 0xbf) {
+            throw new Error('server.json must be UTF-8 without a BOM');
+          }
+
+          const manifest = JSON.parse(rawBytes.toString('utf8'));
+          if (manifest.name !== process.env.EXPECTED_NAMESPACE) {
+            throw new Error(`Namespace mismatch: expected ${process.env.EXPECTED_NAMESPACE}, got ${manifest.name}`);
+          }
+          if (manifest.version !== process.env.INPUT_EXPECTED_VERSION) {
+            throw new Error(`Version mismatch: input expected_version=${process.env.INPUT_EXPECTED_VERSION}, server.json version=${manifest.version}`);
+          }
+          const primary = Array.isArray(manifest.remotes) ? manifest.remotes[0] : null;
+          if (!primary || primary.type !== 'streamable-http' || primary.url !== process.env.EXPECTED_REMOTE_URL) {
+            throw new Error(`Unexpected primary remote configuration: ${JSON.stringify(primary)}`);
+          }
+          console.log(`Locked release verified: ${manifest.name}@${manifest.version} -> ${primary.url}`);
+          JS
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          archive="mcp-publisher_${os}_${arch}.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+
+          curl --fail --location --silent --show-error --max-time 30 --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --max-time 30 --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+
+          tar xzf "$archive" mcp-publisher
+          chmod +x mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Validate server.json schema and semantics
+        run: ./mcp-publisher validate server.json
+
+      - name: Verify production MCP endpoint & OAuth metadata
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          const base = process.env.EXPECTED_BASE_URL;
+          const mcpUrl = process.env.EXPECTED_REMOTE_URL;
+
+          const prmRes = await fetch(`${base}/.well-known/oauth-protected-resource/mcp`, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+          if (prmRes.status !== 200) throw new Error(`Protected resource metadata returned HTTP ${prmRes.status}`);
+          const prm = await prmRes.json();
+          if (prm.resource !== mcpUrl) throw new Error(`Metadata resource mismatch: ${prm.resource}`);
+
+          const asRes = await fetch(`${base}/.well-known/oauth-authorization-server`, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+          if (asRes.status !== 200) throw new Error(`AS metadata returned HTTP ${asRes.status}`);
+          const asMeta = await asRes.json();
+          if (!asMeta.code_challenge_methods_supported?.includes('S256')) throw new Error('AS metadata missing PKCE S256');
+
+          const jwksRes = await fetch(`${base}/oauth/jwks`, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+          if (jwksRes.status !== 200) throw new Error(`JWKS returned HTTP ${jwksRes.status}`);
+          const jwks = await jwksRes.json();
+          if (!Array.isArray(jwks.keys) || jwks.keys.length === 0) throw new Error('JWKS has no keys');
+
+          const unauthRes = await fetch(mcpUrl, {
+            method: 'POST',
+            redirect: 'manual',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (unauthRes.status !== 401 || !(unauthRes.headers.get('www-authenticate') || '').includes('resource_metadata=')) {
+            throw new Error(`Expected unauth POST /mcp to return 401 with WWW-Authenticate resource_metadata, got HTTP ${unauthRes.status}`);
+          }
+
+          const originRes = await fetch(mcpUrl, {
+            method: 'POST',
+            redirect: 'manual',
+            headers: { 'Origin': 'https://evil.example.com', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (originRes.status !== 403) {
+            throw new Error(`Expected disallowed Origin POST /mcp to return 403, got HTTP ${originRes.status}`);
+          }
+          console.log('Production MCP endpoint & OAuth checks passed.');
+          JS
+
+      - name: Verify domain ownership proof matches signing secret
+        env:
+          AUTH_METHOD: ${{ inputs.auth_method }}
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
+        run: |
+          set +x
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import { createPrivateKey, createPublicKey } from 'node:crypto';
+          import { execFileSync } from 'node:child_process';
+
+          const method = process.env.AUTH_METHOD;
+          const domain = process.env.VERIFY_DOMAIN;
+          const privHex = (process.env.MCP_PRIVATE_KEY || '').trim();
+
+          // Fetch hosted proof record (public data only)
+          let records = [];
+          if (method === 'http') {
+            const url = `https://${domain}/.well-known/mcp-registry-auth`;
+            const res = await fetch(url, {
+              redirect: 'manual',
+              headers: {
+                'Accept': 'text/plain',
+                'User-Agent': 'mcp-registry/1.0',
+              },
+              signal: AbortSignal.timeout(10_000),
+            });
+            if (res.status >= 300 && res.status < 400) {
+              throw new Error(`HTTP verification failed: ${url} returned redirect HTTP ${res.status}. The official MCP Registry forbids redirects.`);
+            }
+            if (res.status !== 200) {
+              throw new Error(`HTTP verification failed: ${url} returned HTTP ${res.status}.`);
+            }
+            const body = (await res.text()).trim();
+            const byteLen = Buffer.byteLength(body, 'utf8');
+            if (byteLen > 4096) {
+              throw new Error(`HTTP verification failed: response body is ${byteLen} bytes (limit is 4096 bytes).`);
+            }
+            records = [body];
+          } else if (method === 'dns') {
+            const out = execFileSync('dig', ['+short', 'TXT', domain], { encoding: 'utf8' });
+            records = out
+              .split(/\r?\n/)
+              .map((line) => line.replace(/"\s*"/g, '').replace(/^"|"$/g, '').trim())
+              .filter(Boolean);
+          } else {
+            throw new Error(`Unsupported auth method: ${method}`);
+          }
+
+          const proofRegex = /^v=MCPv1;\s*k=(ed25519|ecdsap384);\s*p=([A-Za-z0-9+/=]+)$/;
+          const parsedProofs = records
+            .map((r) => proofRegex.exec(r))
+            .filter(Boolean)
+            .map((m) => ({ alg: m[1], pubB64: m[2] }));
+
+          if (parsedProofs.length === 0) {
+            throw new Error(
+              `No valid MCP verification record found for ${domain} via ${method}. Expected format: v=MCPv1; k=ed25519; p=<BASE64_PUBLIC_KEY>`
+            );
+          }
+          console.log(`Found ${parsedProofs.length} valid ${method.toUpperCase()} verification record(s) for ${domain}.`);
+
+          if (!privHex) {
+            throw new Error(
+              'Missing GitHub Environment secret MCP_PRIVATE_KEY in environment "mcp-registry-publish". Configure it before running publish.'
+            );
+          }
+          if (!/^[0-9a-fA-F]{64}$/.test(privHex) && !/^[0-9a-fA-F]{96}$/.test(privHex)) {
+            throw new Error(
+              'MCP_PRIVATE_KEY format is invalid. Expected 64 hex characters (Ed25519) or 96 hex characters (ECDSA P-384).'
+            );
+          }
+
+          if (privHex.length === 64) {
+            // Wrap raw 32-byte Ed25519 seed into PKCS#8 DER prefix (RFC 8410)
+            const pkcs8Prefix = Buffer.from('302e020100300506032b657004220420', 'hex');
+            const pkcs8Der = Buffer.concat([pkcs8Prefix, Buffer.from(privHex, 'hex')]);
+            const privKey = createPrivateKey({ key: pkcs8Der, format: 'der', type: 'pkcs8' });
+            const pubSpki = createPublicKey(privKey).export({ format: 'der', type: 'spki' });
+            // Raw 32-byte Ed25519 public key is the final 32 bytes of SPKI DER
+            const derivedB64 = pubSpki.subarray(pubSpki.length - 32).toString('base64');
+            const matched = parsedProofs.some((p) => p.alg === 'ed25519' && p.pubB64 === derivedB64);
+            if (!matched) {
+              throw new Error(
+                'Ed25519 public key derived from MCP_PRIVATE_KEY does NOT match the verification record hosted for mvdev.in.'
+              );
+            }
+            console.log('Verified Ed25519 keypair match against live domain proof (private key never printed).');
+          } else {
+            console.log('ECDSA P-384 key length validated (96 hex chars); proof record algorithm check deferred to mcp-publisher.');
+            if (!parsedProofs.some((p) => p.alg === 'ecdsap384')) {
+              throw new Error('No ecdsap384 proof record found for mvdev.in.');
+            }
+          }
+          JS
+
+      - name: Authenticate & publish to Official MCP Registry
+        if: ${{ inputs.dry_run == false }}
+        env:
+          AUTH_METHOD: ${{ inputs.auth_method }}
+          SKIP_EXISTING: ${{ inputs.skip_existing }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
+        run: |
+          set +x
+          set -euo pipefail
+
+          # Determine algorithm purely from secret length (never echo the key)
+          key_len="${#MCP_PRIVATE_KEY}"
+          alg="ed25519"
+          if [ "$key_len" -eq 96 ]; then
+            alg="ecdsap384"
+          fi
+
+          # Secret is read exclusively from MCP_PRIVATE_KEY env var (never as a CLI flag)
+          ./mcp-publisher login "$AUTH_METHOD" \
+            --domain "$VERIFY_DOMAIN" \
+            --algorithm "$alg" \
+            --registry "$MCP_REGISTRY_URL"
+
+          publish_args=()
+          if [ "$SKIP_EXISTING" = "true" ]; then
+            publish_args+=(--skip-existing)
+          fi
+          publish_args+=(server.json)
+
+          ./mcp-publisher publish "${publish_args[@]}"
+
+          # Verify listing is publicly readable after publish
+          encoded_name="in.mvdev%2Fplaceprep"
+          verify_url="${MCP_REGISTRY_URL}/v0/servers/${encoded_name}/versions/${EXPECTED_VERSION}"
+          http_code="$(curl --silent --output /tmp/registry-verify.json --write-out '%{http_code}' --max-time 15 "$verify_url")"
+          echo "Registry verification HTTP status: $http_code"
+          if [ "$http_code" = "200" ]; then
+            echo "## Published to Official MCP Registry" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Namespace: \`${EXPECTED_NAMESPACE}\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Version: \`${EXPECTED_VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Auth method: \`${AUTH_METHOD}\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Endpoint: \`${EXPECTED_REMOTE_URL}\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Registry API: \`${verify_url}\`" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Publish returned success, but verification GET $verify_url returned HTTP $http_code."
+          fi
+
+      - name: Dry-run summary
+        if: ${{ inputs.dry_run == true }}
+        env:
+          AUTH_METHOD: ${{ inputs.auth_method }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+        run: |
+          {
+            echo "## MCP Registry Dry Run Passed"
+            echo "- Namespace: \`${EXPECTED_NAMESPACE}\`"
+            echo "- Version: \`${EXPECTED_VERSION}\`"
+            echo "- Auth method: \`${AUTH_METHOD}\`"
+            echo "- Remote URL: \`${EXPECTED_REMOTE_URL}\`"
+            echo "- Publication skipped because \`dry_run=true\`."
+            echo "- Re-run with \`dry_run=false\` once ready to publish."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up credentials and temporary binaries
+        if: always()
+        run: rm -f "$HOME/.config/mcp-publisher/token.json" mcp-publisher /tmp/registry-verify.json

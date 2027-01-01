@@ -1,0 +1,257 @@
+name: Validate MCP Registry Manifest
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "server.json"
+      - ".github/workflows/mcp-registry-*.yml"
+      - "docs/mcp/registry-publishing.md"
+      - "docs/mcp/examples/mcp-registry-auth.example"
+  push:
+    branches: ["main"]
+    paths:
+      - "server.json"
+      - ".github/workflows/mcp-registry-*.yml"
+      - "docs/mcp/registry-publishing.md"
+      - "docs/mcp/examples/mcp-registry-auth.example"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: mcp-registry-validate-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MCP_PUBLISHER_VERSION: v1.8.41
+  EXPECTED_NAMESPACE: in.mvdev/placeprep
+  EXPECTED_REMOTE_URL: https://placeprep-production-cc7278c1.up.railway.app/mcp
+  EXPECTED_BASE_URL: https://placeprep-production-cc7278c1.up.railway.app
+  DOMAIN_AUTH_URL: https://mvdev.in/.well-known/mcp-registry-auth
+
+jobs:
+  validate:
+    name: Validate server.json & probe MCP endpoint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          archive="mcp-publisher_${os}_${arch}.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+
+          curl --fail --location --silent --show-error --max-time 30 --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --max-time 30 --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+
+          tar xzf "$archive" mcp-publisher
+          chmod +x mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Check server.json invariants
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+
+          const rawBytes = readFileSync('server.json');
+          if (rawBytes.length >= 3 && rawBytes[0] === 0xef && rawBytes[1] === 0xbb && rawBytes[2] === 0xbf) {
+            throw new Error('server.json must be UTF-8 without a BOM');
+          }
+
+          const manifest = JSON.parse(rawBytes.toString('utf8'));
+          const expectedName = process.env.EXPECTED_NAMESPACE;
+          const expectedUrl = process.env.EXPECTED_REMOTE_URL;
+
+          if (manifest.name !== expectedName) {
+            throw new Error(`Expected manifest name "${expectedName}", found "${manifest.name}"`);
+          }
+          if (!/^\d+\.\d+\.\d+([+-][0-9A-Za-z.-]+)?$/.test(manifest.version || '')) {
+            throw new Error(`Invalid semantic version: "${manifest.version}"`);
+          }
+          if (!Array.isArray(manifest.remotes) || manifest.remotes.length === 0) {
+            throw new Error('server.json must declare at least one remote endpoint');
+          }
+          const primary = manifest.remotes[0];
+          if (primary.type !== 'streamable-http') {
+            throw new Error(`Expected primary remote type "streamable-http", found "${primary.type}"`);
+          }
+          if (primary.url !== expectedUrl) {
+            throw new Error(`Expected primary remote URL "${expectedUrl}", found "${primary.url}"`);
+          }
+          console.log(`Manifest invariants OK: ${manifest.name}@${manifest.version} -> ${primary.url}`);
+          JS
+
+      - name: Validate server.json with official mcp-publisher
+        run: ./mcp-publisher validate server.json
+
+      - name: Probe production MCP endpoint & domain proof readiness
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import { appendFileSync } from 'node:fs';
+
+          const base = process.env.EXPECTED_BASE_URL;
+          const mcpUrl = process.env.EXPECTED_REMOTE_URL;
+          const authUrl = process.env.DOMAIN_AUTH_URL;
+          const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+          const rows = [];
+          let hardFailure = false;
+
+          function record(check, status, detail) {
+            rows.push(`| ${check} | ${status} | ${detail} |`);
+            console.log(`[${status}] ${check}: ${detail}`);
+          }
+
+          async function safeFetch(url, options = {}) {
+            return fetch(url, {
+              redirect: 'manual',
+              signal: AbortSignal.timeout(10_000),
+              ...options,
+            });
+          }
+
+          // 1. OAuth Protected Resource Metadata (RFC 9728)
+          const prmRes = await safeFetch(`${base}/.well-known/oauth-protected-resource/mcp`);
+          if (prmRes.status === 200) {
+            const prm = await prmRes.json();
+            const ok = prm.resource === mcpUrl && Array.isArray(prm.authorization_servers) && prm.authorization_servers.length > 0;
+            record('Protected Resource Metadata', ok ? 'PASS' : 'FAIL', `HTTP 200; resource=${prm.resource}`);
+            if (!ok) hardFailure = true;
+          } else {
+            record('Protected Resource Metadata', 'FAIL', `HTTP ${prmRes.status}`);
+            hardFailure = true;
+          }
+
+          // 2. OAuth Authorization Server Metadata (RFC 8414) + PKCE S256
+          const asRes = await safeFetch(`${base}/.well-known/oauth-authorization-server`);
+          if (asRes.status === 200) {
+            const asMeta = await asRes.json();
+            const hasS256 = Array.isArray(asMeta.code_challenge_methods_supported) && asMeta.code_challenge_methods_supported.includes('S256');
+            record('OAuth AS Metadata & PKCE S256', hasS256 ? 'PASS' : 'FAIL', `HTTP 200; S256=${hasS256}`);
+            if (!hasS256) hardFailure = true;
+          } else {
+            record('OAuth AS Metadata & PKCE S256', 'FAIL', `HTTP ${asRes.status}`);
+            hardFailure = true;
+          }
+
+          // 3. JWKS endpoint
+          const jwksRes = await safeFetch(`${base}/oauth/jwks`);
+          if (jwksRes.status === 200) {
+            const jwks = await jwksRes.json();
+            const count = Array.isArray(jwks.keys) ? jwks.keys.length : 0;
+            record('OAuth JWKS', count > 0 ? 'PASS' : 'FAIL', `HTTP 200; keys=${count}`);
+            if (count === 0) hardFailure = true;
+          } else {
+            record('OAuth JWKS', 'FAIL', `HTTP ${jwksRes.status}`);
+            hardFailure = true;
+          }
+
+          // 4. Unauthenticated POST /mcp challenge
+          const unauthRes = await safeFetch(mcpUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json, text/event-stream',
+            },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+          });
+          const wwwAuth = unauthRes.headers.get('www-authenticate') || '';
+          const unauthOk = unauthRes.status === 401 && wwwAuth.includes('resource_metadata=');
+          record('POST /mcp Unauth Challenge', unauthOk ? 'PASS' : 'FAIL', `HTTP ${unauthRes.status}; WWW-Authenticate present=${wwwAuth.includes('resource_metadata=')}`);
+          if (!unauthOk) hardFailure = true;
+
+          // 5. Malicious Origin rejection
+          const originRes = await safeFetch(mcpUrl, {
+            method: 'POST',
+            headers: {
+              'Origin': 'https://evil.example.com',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+          });
+          const originOk = originRes.status === 403;
+          record('Origin Validation (evil origin)', originOk ? 'PASS' : 'FAIL', `HTTP ${originRes.status}`);
+          if (!originOk) hardFailure = true;
+
+          // 6. Informational: GET /mcp SSE probe (Streamable HTTP compatibility note)
+          const getSseRes = await safeFetch(mcpUrl, {
+            method: 'GET',
+            headers: { 'Accept': 'text/event-stream' },
+          });
+          const getWwwAuth = Boolean(getSseRes.headers.get('www-authenticate'));
+          record(
+            'GET /mcp SSE Header Probe (advisory)',
+            getSseRes.status === 405 || (getSseRes.status === 401 && getWwwAuth) ? 'PASS' : 'WARN',
+            `HTTP ${getSseRes.status}; WWW-Authenticate=${getWwwAuth}`
+          );
+
+          // 7. Informational: resource_documentation URL
+          const docsRes = await safeFetch(`${base}/docs/mcp/tools.md`);
+          record(
+            'resource_documentation URL (advisory)',
+            docsRes.status === 200 ? 'PASS' : 'WARN',
+            `HTTP ${docsRes.status}`
+          );
+
+          // 8. Informational: HTTP domain proof on mvdev.in (required before publish, not blocking PR validation)
+          const domainRes = await safeFetch(authUrl, {
+            headers: {
+              'Accept': 'text/plain',
+              'User-Agent': 'mcp-registry/1.0',
+            },
+          });
+          if (domainRes.status >= 300 && domainRes.status < 400) {
+            record('mvdev.in HTTP Verification Proof', 'PENDING', `HTTP ${domainRes.status} redirect (registry forbids redirects)`);
+          } else if (domainRes.status === 200) {
+            const body = (await domainRes.text()).trim();
+            const byteLen = Buffer.byteLength(body, 'utf8');
+            const matches = byteLen <= 4096 && /^v=MCPv1;\s*k=(ed25519|ecdsap384);\s*p=[A-Za-z0-9+/=]+$/.test(body);
+            record(
+              'mvdev.in HTTP Verification Proof',
+              matches ? 'PASS' : 'PENDING',
+              matches ? `Valid proof record (${byteLen} bytes)` : `Not yet configured (received ${byteLen} bytes, non-MCP format)`
+            );
+          } else {
+            record('mvdev.in HTTP Verification Proof', 'PENDING', `HTTP ${domainRes.status}`);
+          }
+
+          if (summaryPath) {
+            const md = [
+              '## MCP Registry Validation Summary',
+              '',
+              '| Check | Status | Details |',
+              '| --- | --- | --- |',
+              ...rows,
+              '',
+            ].join('\n');
+            appendFileSync(summaryPath, md, 'utf8');
+          }
+
+          if (hardFailure) {
+            process.exit(1);
+          }
+          JS
+
+      - name: Cleanup downloaded binary
+        if: always()
+        run: rm -f mcp-publisher
